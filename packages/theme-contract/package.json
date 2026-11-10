@@ -1,0 +1,19 @@
+{
+  "name": "@sparknest/theme-contract-react",
+  "version": "0.1.0",
+  "description": "Independent React theme token contract",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
