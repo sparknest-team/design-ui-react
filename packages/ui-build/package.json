@@ -1,0 +1,26 @@
+{
+  "name": "@sparknest/ui-build-react",
+  "version": "0.1.0",
+  "description": "Independent React component library build core",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "tsup": "8.3.6",
+    "less": "4.2.2"
+  },
+  "peerDependencies": {
+    "typescript": ">=5"
+  }
+}
