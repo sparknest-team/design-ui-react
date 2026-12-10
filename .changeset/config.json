@@ -1,0 +1,23 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.1.1/schema.json",
+  "commit": false,
+  "fixed": [
+    [
+      "@sparknest/theme-contract-react",
+      "@sparknest/ui-build-react",
+      "@sparknest/ui-doc-preview-react",
+      "@sparknest/ui-icons-react"
+    ]
+  ],
+  "linked": [],
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": ["@sparknest/docs-mcp-react"],
+  "changelog": [
+    "@changesets/changelog-github",
+    {
+      "repo": "sparknest-team/design-ui-react"
+    }
+  ],
+  "access": "public"
+}
