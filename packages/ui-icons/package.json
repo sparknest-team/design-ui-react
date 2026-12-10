@@ -1,6 +1,6 @@
 {
   "name": "@sparknest/ui-icons-react",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Static SVG to independent React icon source generator",
   "repository": {
     "type": "git",
