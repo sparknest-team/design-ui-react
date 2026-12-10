@@ -1,5 +1,135 @@
-import type { ReactNode } from 'react'
-export interface DemoPreviewProps { title: string; children: ReactNode; source?: string; description?: ReactNode }
-export function DemoPreview({ title, children, source, description }: DemoPreviewProps) {
- return <section className="dsr-demo"><header className="dsr-demo__header"><h2>{title}</h2>{description && <div>{description}</div>}</header><div className="dsr-demo__content">{children}</div>{source && <details className="dsr-demo__source"><summary>查看源码 / Source</summary><pre><code>{source}</code></pre></details>}</section>
+import { useDemoCopySource, useDemoLinks, DemoDevMode, DemoPlayground } from './workspace'
+export { DemoWorkspace } from './workspace'
+import { openPlayground } from './playground'
+import { Prism } from 'prism-react-renderer'
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+
+type DemoLocale = 'zh-CN' | 'en-US'
+const useSourceLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect
+const labels = {
+  'zh-CN': { source: '查看源码', hide: '收起源码', copy: '复制源码', copied: '已复制', manual: '源码已选中，请手动复制。' },
+  'en-US': { source: 'View source', hide: 'Hide source', copy: 'Copy source', copied: 'Copied', manual: 'Source selected. Copy it using your browser.' },
 }
+
+export interface DemoSourceProps {
+  sourcePath?: string
+  source: string
+  copySource?: string
+  locale?: DemoLocale
+  collapsible?: boolean
+}
+
+function renderToken(token: Prism.TokenStream, index = 0): ReactNode {
+  if (typeof token === 'string') return token
+  if (Array.isArray(token)) return token.map(renderToken)
+  return <span key={index} className={'dsr-token-' + token.type}>{renderToken(token.content)}</span>
+}
+
+function HighlightedSource({ source }: { source: string }) {
+  const content = useMemo(() => renderToken(Prism.tokenize(source, Prism.languages.tsx)), [source])
+  return <pre dir="ltr"><code>{content}</code></pre>
+}
+
+const paths = {
+  copy: 'M8 8h11v12H8z M15 8V4H4v12h4',
+  copied: 'm4 12 5 5L20 6',
+  expand: 'm7 8 5-5 5 5 M7 16l5 5 5-5',
+  collapse: 'm7 3 5 5 5-5 M7 21l5-5 5 5',
+  preview: 'M14 4h6v6 M20 4l-9 9 M10 5H5v14h14v-5',
+  editor: 'm14 5 5 5 M4 20l5-1L21 7l-5-5L4 14z',
+}
+
+function Icon({ name }: { name: keyof typeof paths }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]} /></svg>
+}
+
+export function DemoSource({ source, copySource, sourcePath, locale = 'zh-CN', collapsible = false }: DemoSourceProps) {
+  const [expanded, setExpanded] = useState(false)
+  const [result, setResult] = useState<{ source: string; locale: DemoLocale; status: 'copied' | 'manual' }>()
+  const latestCopy = useRef<symbol | null>(null)
+  const manual = useRef<HTMLTextAreaElement>(null)
+  const id = useId()
+  const devMode = useContext(DemoDevMode)
+  const playground = useContext(DemoPlayground)
+  const links = useDemoLinks(source, locale, sourcePath)
+  const resolvedCopySource = useDemoCopySource(source, locale, sourcePath)
+  const clipboardSource = copySource ?? resolvedCopySource ?? source
+  const visible = !collapsible || expanded
+  const text = labels[locale]
+  const en = locale === 'en-US'
+  const staleResult = result && (result.source !== clipboardSource || result.locale !== locale)
+  if (staleResult) setResult(undefined)
+  const status = staleResult ? undefined : result?.status
+  useSourceLayoutEffect(() => () => { latestCopy.current = null }, [clipboardSource, locale])
+  useEffect(() => {
+    if (!status) return
+    if (status === 'manual') {
+      manual.current?.focus()
+      manual.current?.select()
+    } else {
+      const timer = setTimeout(() => setResult(current => current === result ? undefined : current), 1000)
+      return () => clearTimeout(timer)
+    }
+  }, [result, status])
+  async function copy() {
+    const request = Symbol()
+    latestCopy.current = request
+    try {
+      await navigator.clipboard.writeText(clipboardSource)
+      if (latestCopy.current === request) setResult({ source: clipboardSource, locale, status: 'copied' })
+    } catch {
+      if (latestCopy.current !== request) return
+      setExpanded(true)
+      setResult({ source: clipboardSource, locale, status: 'manual' })
+    }
+  }
+  const toggle = visible ? text.hide : text.source
+  const preview = en ? 'Open demo in new tab' : '在新标签页打开示例'
+  const localEditor = en ? 'Open demo file in editor' : '在编辑器中打开示例'
+  return <div className="dsr-panel">
+    <div className="dsr-actions">
+      <div className="dsr-action-group">{links && <>
+        <a className="dsr-action dsr-edit" href={links.edit} target="_blank" rel="noopener">{en ? 'Edit online' : '在线编辑'}</a>
+        {playground && <button className="dsr-action dsr-edit" type="button" onClick={() => openPlayground([{ projectPath: 'src/Demo.tsx', sourceCode: clipboardSource }], playground, en)}>StackBlitz</button>}
+        <a className="dsr-action" href={links.preview} target="_blank" rel="noopener" aria-label={preview} title={preview}><Icon name="preview" /></a>
+        {devMode && <button className="dsr-action" type="button" title={localEditor} aria-label={localEditor}
+          onClick={() => void fetch('/__open-in-editor?file=' + encodeURIComponent(links.file.slice(1)))}><Icon name="editor" /></button>}
+      </>}</div>
+      <div className="dsr-action-group">
+        <span role="status" className={status === 'manual' ? 'dsr-copy-help' : 'dsr-sr-only'}>{status ? text[status] : ''}</span>
+        <button type="button" className="dsr-action" title={text.copy} aria-label={text.copy} onClick={copy}><Icon name={status === 'copied' ? 'copied' : 'copy'} /></button>
+        {collapsible && <button type="button" className="dsr-action" title={toggle} aria-label={toggle} aria-expanded={expanded} aria-controls={id}
+          onClick={() => { setExpanded(!expanded); if (status === 'manual') setResult(undefined) }}><Icon name={expanded ? 'collapse' : 'expand'} /></button>}
+      </div>
+    </div>
+    <div id={id} className="dsr-source-body" hidden={!visible}>
+      {visible && (status === 'manual'
+        ? <textarea ref={manual} aria-label={text.copy} value={clipboardSource} readOnly rows={10} dir="ltr" />
+        : <HighlightedSource source={source} />)}
+    </div>
+  </div>
+}
+
+export interface DemoPreviewProps {
+  title: string
+  children: ReactNode
+  source?: string
+  copySource?: string
+  description?: ReactNode
+  locale?: DemoLocale
+}
+
+export function DemoPreview({ title, children, source, copySource, description, locale = 'zh-CN' }: DemoPreviewProps) {
+  return <section className="dsr-demo">
+    <header className="dsr-demo__header"><h2>{title}</h2>{description && <div>{description}</div>}</header>
+    <div className="dsr-demo__content">{children}</div>
+    {source && <DemoSource source={source} copySource={copySource} locale={locale} collapsible />}
+  </section>
+}
+
+export { MobilePreview } from './mobile-preview'
+export { DocsNavigation } from './docs-navigation'
+export { ReviewSuite, ReviewSlot, ReviewPanel, type ReviewCase, type ReviewPanelRenderContext } from './review'
+export { defineReviewConfig, initialReviewValue, parseReviewValue, summarizeReviewEvent, type ReviewConfig, type ReviewField, type ReviewFieldKind } from './review-state'
+export { reviewTopics } from './review-topics'
+export { createPlaygroundProject, openPlayground, type PlaygroundLibrary, type PlaygroundSource } from './playground'

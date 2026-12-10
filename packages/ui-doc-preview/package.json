@@ -2,6 +2,11 @@
   "name": "@sparknest/ui-doc-preview-react",
   "version": "0.1.0",
   "description": "React documentation example preview",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sparknest-team/design-ui-react.git",
+    "directory": "packages/ui-doc-preview"
+  },
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -10,14 +15,20 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
-    "./style.css": "./src/style.css"
+    "./style.css": "./src/style.css",
+    "./vite": {
+      "types": "./vite.d.mts",
+      "import": "./vite.mjs"
+    }
   },
   "files": [
     "dist",
-    "src/style.css"
+    "src/style.css",
+    "vite.mjs",
+    "vite.d.mts"
   ],
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=26.13.1"
   },
   "publishConfig": {
     "access": "public"
@@ -29,6 +40,10 @@
     "react": "^18.3.1 || ^19.0.0"
   },
   "scripts": {
-    "build": "tsup src/index.tsx --format esm,cjs --dts --clean --external react --external react/jsx-runtime"
+    "build": "tsdown --config-loader native --config tsdown.config.mjs"
+  },
+  "dependencies": {
+    "prism-react-renderer": "2.4.1",
+    "sucrase": "3.35.0"
   }
 }
