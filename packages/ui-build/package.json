@@ -2,25 +2,31 @@
   "name": "@sparknest/ui-build-react",
   "version": "0.1.0",
   "description": "Independent React component library build core",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sparknest-team/design-ui-react.git",
+    "directory": "packages/ui-build"
+  },
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.mjs"
+    ".": "./src/index.mjs",
+    "./quality": "./src/quality.mjs"
   },
   "files": [
     "src"
   ],
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=26.13.1"
   },
   "publishConfig": {
     "access": "public"
   },
   "dependencies": {
-    "tsup": "8.3.6",
+    "tsdown": "0.23.7",
     "less": "4.2.2"
   },
   "peerDependencies": {
-    "typescript": ">=5"
+    "typescript": ">=7.1.0-beta"
   }
 }

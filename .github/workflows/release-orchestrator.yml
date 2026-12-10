@@ -1,0 +1,28 @@
+name: Joint release orchestration
+
+on:
+  workflow_dispatch:
+    inputs:
+      cedar:
+        description: Dispatch Cedar React release
+        type: boolean
+        default: true
+      maple:
+        description: Dispatch Maple React release
+        type: boolean
+        default: true
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch Cedar React
+        if: inputs.cedar
+        env:
+          GH_TOKEN: ${{ secrets.DESIGN_SYSTEM_RELEASE_TOKEN }}
+        run: gh api repos/sparknest-team/cedar-design-web-react/dispatches -f event_type=design-system-release
+      - name: Dispatch Maple React
+        if: inputs.maple
+        env:
+          GH_TOKEN: ${{ secrets.DESIGN_SYSTEM_RELEASE_TOKEN }}
+        run: gh api repos/sparknest-team/maple-design-mobile-react/dispatches -f event_type=design-system-release
