@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from 'node:fs'
+import { existsSync, globSync, readFileSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path'
 import { transform } from 'sucrase'
 
@@ -125,8 +125,77 @@ export function demoSourceModules(resolveComponent, { identifiers = [] } = {}) {
   }
 }
 
-/** Emit static HTML entry copies for localized documentation routes. */
-export function emitLocalizedRouteHtml(ctx, entryHtml, routes, { base = './', localize } = {}) {
+function escapeHtmlAttr(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+}
+
+function formatRouteTitle(segment) {
+  return String(segment ?? '')
+    .split(/[-/]/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
+function readOptionalDocSummary(examplesRoot, component, language) {
+  const candidates = [
+    resolve(examplesRoot, component, `EXAMPLES.${language}.md`),
+    resolve(examplesRoot, component, `docs/examples.${language}.md`),
+    resolve(examplesRoot, component, `API.${language}.md`),
+    resolve(examplesRoot, component, language === 'en-US' ? 'README.en-US.md' : 'README.md'),
+  ]
+  const headings = []
+  let description = ''
+  for (const file of candidates) {
+    if (!existsSync(file)) continue
+    const raw = readFileSync(file, 'utf8')
+    if (!description) {
+      const plain = raw
+        .replace(/^---[\s\S]*?---\n?/, '')
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/^#+\s+.+$/gm, ' ')
+        .replace(/[#*_`>|[\]()]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (plain) description = plain.slice(0, 160)
+    }
+    for (const match of raw.matchAll(/^##\s+(.+)$/gm)) {
+      const heading = match[1].replace(/\s+\{#[^}]+\}$/, '').trim()
+      if (heading && !headings.includes(heading)) headings.push(heading)
+      if (headings.length >= 8) break
+    }
+  }
+  return { description, headings }
+}
+
+/** Build static SEO metadata and semantic pre-rendered body HTML for a localized React docs route. */
+export function renderStaticPageHtml(route, { siteTitle = '' } = {}) {
+  const pageTitle = typeof route.title === 'string' && route.title.trim() ? route.title.trim() : formatRouteTitle(route.component || route.guide || route.path)
+  const title =
+    pageTitle && siteTitle && pageTitle !== siteTitle
+      ? `${pageTitle} | ${siteTitle}`
+      : pageTitle || siteTitle || ''
+  const description = (route.description || `${pageTitle}${siteTitle ? ` — ${siteTitle}` : ''}`).replace(/\s+/g, ' ').trim()
+  const headingList = Array.isArray(route.headings) && route.headings.length
+    ? `<ul>${route.headings.map((h) => `<li>${escapeHtmlAttr(h)}</li>`).join('')}</ul>`
+    : ''
+  const body = `<main id="main-content" class="ds-main ds-ssr-content"><article class="ds-md-doc"><h1>${escapeHtmlAttr(pageTitle)}</h1>${description ? `<p>${escapeHtmlAttr(description)}</p>` : ''}${headingList}</article></main>`
+  return { title, description, body }
+}
+
+/** Emit static HTML entry copies for localized documentation routes, with optional SSG pre-rendering. */
+export function emitLocalizedRouteHtml(
+  ctx,
+  entryHtml,
+  routes,
+  { base = './', localize, prerender = false, siteTitle = '', mountId = 'root' } = {},
+) {
+  const mountPattern = new RegExp(`(<div\\b[^>]*\\bid=["']${mountId}["'][^>]*>)\\s*(</div>)`, 'i')
   for (const route of routes) {
     const normalized = route.path.replace(/^\/+|\/+$/g, '')
     if (!normalized) continue
@@ -142,6 +211,26 @@ export function emitLocalizedRouteHtml(ctx, entryHtml, routes, { base = './', lo
       const prefix = depth ? '../'.repeat(depth) : './'
       html = html.replace(/((?:src|href)=["'])\.\//g, `$1${prefix}`)
     }
+    if (prerender) {
+      const rendered =
+        typeof prerender === 'function' ? prerender(route) : renderStaticPageHtml(route, { siteTitle })
+      const meta = typeof rendered === 'string' ? { body: rendered } : (rendered ?? {})
+      if (meta.title) {
+        const titleTag = `<title>${escapeHtmlAttr(meta.title)}</title>`
+        html = /<title>[\s\S]*?<\/title>/i.test(html)
+          ? html.replace(/<title>[\s\S]*?<\/title>/i, () => titleTag)
+          : html.replace(/<\/head>/i, () => `  ${titleTag}\n</head>`)
+      }
+      if (meta.description) {
+        const descTag = `<meta name="description" content="${escapeHtmlAttr(meta.description)}" />`
+        html = /<meta\s+name=["']description["'][^>]*>/i.test(html)
+          ? html.replace(/<meta\s+name=["']description["'][^>]*>/i, () => descTag)
+          : html.replace(/<\/head>/i, () => `  ${descTag}\n</head>`)
+      }
+      if (meta.body) {
+        html = html.replace(mountPattern, (_match, open, close) => `${open}${meta.body}${close}`)
+      }
+    }
     if (localize) html = localize(html, route)
     ctx.emitFile({ type: 'asset', fileName, source: html })
   }
@@ -155,6 +244,9 @@ export function localizedDocsPages({
   examplesDir = 'src',
   examplesPattern = (language) => `*/__demos__/*.${language}.tsx`,
   strictExamples = true,
+  siteTitle = '',
+  prerender = true,
+  mountId = 'root',
 }) {
   let root = process.cwd()
   let base = './'
@@ -171,10 +263,6 @@ export function localizedDocsPages({
         if (entry?.type !== 'asset' || typeof entry.source !== 'string') {
           throw new Error('The documentation build is missing index.html')
         }
-        const paths = [
-          ...componentPaths.map((component) => `components/${component}`),
-          ...guidePaths,
-        ]
         const examplesRoot = resolve(root, examplesDir)
         const routes = []
         for (const language of languages) {
@@ -191,11 +279,27 @@ export function localizedDocsPages({
               }
             }
           }
-          for (const path of paths) {
-            routes.push({ path: `${language}/${path}`, lang: language })
+          for (const component of componentPaths) {
+            const summary = readOptionalDocSummary(examplesRoot, component, language)
+            routes.push({
+              path: `${language}/components/${component}`,
+              lang: language,
+              component,
+              title: formatRouteTitle(component),
+              description: summary.description,
+              headings: summary.headings,
+            })
+          }
+          for (const guide of guidePaths) {
+            routes.push({
+              path: `${language}/${guide}`,
+              lang: language,
+              guide,
+              title: formatRouteTitle(guide.split('/').at(-1)),
+            })
           }
         }
-        emitLocalizedRouteHtml(this, entry.source, routes, { base })
+        emitLocalizedRouteHtml(this, entry.source, routes, { base, prerender, siteTitle, mountId })
       },
     },
   }
