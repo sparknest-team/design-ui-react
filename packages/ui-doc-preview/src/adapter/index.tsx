@@ -3,7 +3,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useStat
 import { openPlayground } from './playground-react'
 import { DemoDevMode, DemoPlayground, useDemoCopySource, useDemoLinks } from './workspace'
 
-export { DemoWorkspace } from './workspace'
+export { DemoWorkspace, type DemoFileEntry } from './workspace'
 
 type DemoLocale = 'zh-CN' | 'en-US'
 const useSourceLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect
@@ -26,7 +26,8 @@ const labels = {
 
 export interface DemoSourceProps {
   sourcePath?: string
-  source: string
+  source?: string
+  loadSource?: () => Promise<string>
   copySource?: string
   locale?: DemoLocale
   collapsible?: boolean
@@ -68,28 +69,58 @@ function Icon({ name }: { name: keyof typeof paths }) {
   )
 }
 
-export function DemoSource({ source, copySource, sourcePath, locale = 'zh-CN', collapsible = false }: DemoSourceProps) {
+export function DemoSource({
+  source,
+  loadSource,
+  copySource,
+  sourcePath,
+  locale = 'zh-CN',
+  collapsible = false,
+}: DemoSourceProps) {
   const [expanded, setExpanded] = useState(false)
+  const [loadedSource, setLoadedSource] = useState<string | undefined>(undefined)
+  const [loadedKey, setLoadedKey] = useState<string | undefined>(undefined)
   const [result, setResult] = useState<{ source: string; locale: DemoLocale; status: 'copied' | 'manual' }>()
   const latestCopy = useRef<symbol | null>(null)
   const manual = useRef<HTMLTextAreaElement>(null)
   const id = useId()
   const devMode = useContext(DemoDevMode)
   const playground = useContext(DemoPlayground)
-  const links = useDemoLinks(source, locale, sourcePath)
-  const resolvedCopySource = useDemoCopySource(source, locale, sourcePath)
-  const clipboardSource = copySource ?? resolvedCopySource ?? source
+  const sourceKey = sourcePath ?? ''
+  const resolvedSource = source ?? (loadedKey === sourceKey ? loadedSource : undefined)
+  const links = useDemoLinks(resolvedSource, locale, sourcePath)
+  const copyHelper = useDemoCopySource(resolvedSource, locale, sourcePath)
   const visible = !collapsible || expanded
   const text = labels[locale]
   const en = locale === 'en-US'
-  const staleResult = result && (result.source !== clipboardSource || result.locale !== locale)
+  const syncClipboardSource = copySource ?? copyHelper.syncValue ?? resolvedSource ?? ''
+  const staleResult = result && (result.locale !== locale || (syncClipboardSource && result.source !== syncClipboardSource))
   if (staleResult) setResult(undefined)
   const status = staleResult ? undefined : result?.status
+  const needsSourceLoad = visible && source === undefined && typeof loadSource === 'function' && loadedKey !== sourceKey
+
+  useEffect(() => {
+    if (!needsSourceLoad || !loadSource) return
+    let active = true
+    void loadSource()
+      .then((textContent) => {
+        if (!active) return
+        setLoadedSource(textContent)
+        setLoadedKey(sourceKey)
+      })
+      .catch(() => {
+        /* ignore transient failure so next toggle retries */
+      })
+    return () => {
+      active = false
+    }
+  }, [needsSourceLoad, loadSource, sourceKey])
+
   useSourceLayoutEffect(
     () => () => {
       latestCopy.current = null
     },
-    [clipboardSource, locale],
+    [syncClipboardSource, locale],
   )
   useEffect(() => {
     if (!status) return
@@ -101,16 +132,33 @@ export function DemoSource({ source, copySource, sourcePath, locale = 'zh-CN', c
       return () => clearTimeout(timer)
     }
   }, [result, status])
+
+  async function resolveClipboardText() {
+    if (copySource !== undefined) return copySource
+    const fromWorkspace = await copyHelper.load()
+    if (fromWorkspace !== undefined) return fromWorkspace
+    if (resolvedSource !== undefined) return resolvedSource
+    if (loadSource) {
+      const fetched = await loadSource()
+      setLoadedSource(fetched)
+      setLoadedKey(sourceKey)
+      return fetched
+    }
+    return ''
+  }
+
   async function copy() {
     const request = Symbol()
     latestCopy.current = request
+    const textToCopy = await resolveClipboardText()
+    if (latestCopy.current !== request) return
     try {
-      await navigator.clipboard.writeText(clipboardSource)
-      if (latestCopy.current === request) setResult({ source: clipboardSource, locale, status: 'copied' })
+      await navigator.clipboard.writeText(textToCopy)
+      if (latestCopy.current === request) setResult({ source: textToCopy, locale, status: 'copied' })
     } catch {
       if (latestCopy.current !== request) return
       setExpanded(true)
-      setResult({ source: clipboardSource, locale, status: 'manual' })
+      setResult({ source: textToCopy, locale, status: 'manual' })
     }
   }
   const toggle = visible ? text.hide : text.source
@@ -129,7 +177,11 @@ export function DemoSource({ source, copySource, sourcePath, locale = 'zh-CN', c
                 <button
                   className="dsr-action dsr-edit"
                   type="button"
-                  onClick={() => openPlayground([{ projectPath: 'src/Demo.tsx', sourceCode: clipboardSource }], playground, en)}
+                  onClick={() => {
+                    void resolveClipboardText().then((code) => {
+                      openPlayground([{ projectPath: 'src/Demo.tsx', sourceCode: code }], playground, en)
+                    })
+                  }}
                 >
                   StackBlitz
                 </button>
@@ -179,9 +231,11 @@ export function DemoSource({ source, copySource, sourcePath, locale = 'zh-CN', c
       <div id={id} className="dsr-source-body" hidden={!visible}>
         {visible &&
           (status === 'manual' ? (
-            <textarea ref={manual} aria-label={text.copy} value={clipboardSource} readOnly rows={10} dir="ltr" />
+            <textarea ref={manual} aria-label={text.copy} value={result?.source ?? syncClipboardSource} readOnly rows={10} dir="ltr" />
+          ) : resolvedSource !== undefined ? (
+            <HighlightedSource source={resolvedSource} />
           ) : (
-            <HighlightedSource source={source} />
+            <p className="dsr-copy-help">{en ? 'Loading source…' : '正在加载源码…'}</p>
           ))}
       </div>
     </div>

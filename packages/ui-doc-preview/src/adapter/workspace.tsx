@@ -1,6 +1,7 @@
 import {
   Component,
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -13,25 +14,48 @@ import type { PlaygroundLibrary } from './playground-react'
 
 type Modules = Record<string, object>
 type Locale = 'zh-CN' | 'en-US'
+export type DemoFileEntry = string | (() => Promise<string>)
+
 export const DemoDevMode = createContext(false)
 export const DemoPlayground = createContext<PlaygroundLibrary | undefined>(undefined)
-const DemoFiles = createContext<
-  { paths: ReadonlyMap<string, string>; copyFiles?: Record<string, string>; browserReady: boolean } | undefined
->(undefined)
-const subscribeToHydration = () => () => {}
 
-export function useDemoCopySource(source: string, locale: Locale, sourcePath?: string) {
-  const workspace = useContext(DemoFiles)
-  if (!workspace?.copyFiles) return undefined
-  const file = sourcePath ?? workspace.paths.get(locale + '\0' + source)
-  if (!file) return undefined
-  return workspace.copyFiles[file]
+interface DemoWorkspaceContextValue {
+  paths: ReadonlyMap<string, string>
+  knownFiles: ReadonlySet<string>
+  copyFiles?: Record<string, DemoFileEntry>
+  browserReady: boolean
 }
 
-export function useDemoLinks(source: string, locale: Locale, sourcePath?: string) {
+const DemoFiles = createContext<DemoWorkspaceContextValue | undefined>(undefined)
+const subscribeToHydration = () => () => {}
+
+export function useDemoCopySource(source: string | undefined, locale: Locale, sourcePath?: string) {
+  const workspace = useContext(DemoFiles)
+  const file =
+    sourcePath && workspace?.knownFiles.has(sourcePath)
+      ? sourcePath
+      : source !== undefined
+        ? workspace?.paths.get(locale + '\0' + source)
+        : undefined
+  const entry = file ? workspace?.copyFiles?.[file] : undefined
+  const syncValue = typeof entry === 'string' ? entry : undefined
+  const load = useCallback(async () => {
+    if (typeof entry === 'string') return entry
+    if (typeof entry === 'function') return entry()
+    return undefined
+  }, [entry])
+  return { syncValue, load, hasCopySource: entry !== undefined }
+}
+
+export function useDemoLinks(source: string | undefined, locale: Locale, sourcePath?: string) {
   const workspace = useContext(DemoFiles)
   if (!workspace) return undefined
-  const file = sourcePath ?? workspace.paths.get(locale + '\0' + source)
+  const file =
+    sourcePath && workspace.knownFiles.has(sourcePath)
+      ? sourcePath
+      : source !== undefined
+        ? workspace.paths.get(locale + '\0' + source)
+        : undefined
   if (!file) return undefined
   return {
     file,
@@ -64,8 +88,8 @@ class RenderBoundary extends Component<{ children: ReactNode }, { error?: string
 interface WorkspaceProps {
   devMode?: boolean
   playground?: PlaygroundLibrary
-  files: Record<string, string>
-  copyFiles?: Record<string, string>
+  files: Record<string, DemoFileEntry>
+  copyFiles?: Record<string, DemoFileEntry>
   loadModules: () => Promise<Modules>
   wrapDemo: (demo: ReactNode, locale: Locale) => ReactNode
   children: ReactNode
@@ -80,19 +104,26 @@ export function DemoWorkspace({
   devMode = false,
   playground,
 }: WorkspaceProps) {
-  const paths = useMemo(
-    () =>
-      new Map(
-        Object.entries(files).map(([path, code]) => [(path.endsWith('.en-US.tsx') ? 'en-US' : 'zh-CN') + '\0' + code, path]),
-      ),
-    [files],
-  )
+  const { paths, knownFiles } = useMemo(() => {
+    const map = new Map<string, string>()
+    const known = new Set<string>()
+    for (const [path, entry] of Object.entries(files)) {
+      known.add(path)
+      if (typeof entry === 'string') {
+        map.set((path.endsWith('.en-US.tsx') ? 'en-US' : 'zh-CN') + '\0' + entry, path)
+      }
+    }
+    return { paths: map, knownFiles: known }
+  }, [files])
   const browserReady = useSyncExternalStore(
     subscribeToHydration,
     () => true,
     () => false,
   )
-  const workspace = useMemo(() => ({ paths, copyFiles, browserReady }), [paths, copyFiles, browserReady])
+  const workspace = useMemo(
+    () => ({ paths, knownFiles, copyFiles, browserReady }),
+    [paths, knownFiles, copyFiles, browserReady],
+  )
   const query = browserReady ? new URLSearchParams(window.location.search) : undefined
   const path = query?.get('demo')
   if (!path || !Object.prototype.hasOwnProperty.call(files, path)) {
@@ -121,24 +152,45 @@ export function DemoWorkspace({
 
 interface EditorProps extends Pick<WorkspaceProps, 'loadModules' | 'wrapDemo'> {
   path: string
-  initial: string
+  initial: DemoFileEntry
   edit: boolean
   dir: 'ltr' | 'rtl'
   locale: Locale
 }
 
 function Editor({ path, initial, edit, dir, locale, loadModules, wrapDemo }: EditorProps) {
-  const [draft, setDraft] = useState(initial)
-  const [run, setRun] = useState({ source: initial })
+  const [draft, setDraft] = useState(() => (typeof initial === 'string' ? initial : ''))
+  const [run, setRun] = useState<{ source: string } | undefined>(() =>
+    typeof initial === 'string' ? { source: initial } : undefined,
+  )
   const [Demo, setDemo] = useState<ComponentType>()
   const [error, setError] = useState('')
   const en = locale === 'en-US'
+
   useEffect(() => {
+    if (typeof initial !== 'function') return
+    let active = true
+    void initial()
+      .then((source) => {
+        if (!active) return
+        setDraft(source)
+        setRun({ source })
+      })
+      .catch((cause) => {
+        if (active) setError(String(cause))
+      })
+    return () => {
+      active = false
+    }
+  }, [initial])
+
+  useEffect(() => {
+    if (!run) return
     let current = true
     async function compile() {
       try {
         const [{ transform }, modules] = await Promise.all([import('sucrase'), loadModules()])
-        const { code } = transform(run.source, {
+        const { code } = transform(run!.source, {
           transforms: ['typescript', 'jsx', 'imports'],
           jsxRuntime: 'automatic',
           production: true,
@@ -192,7 +244,7 @@ function Editor({ path, initial, edit, dir, locale, loadModules, wrapDemo }: Edi
         </div>
       )}
       {error && <pre role="alert">{error}</pre>}
-      {Demo && (
+      {Demo && run && (
         <RenderBoundary key={run.source}>
           <div className="dsr-workspace-preview">{wrapDemo(<Demo />, locale)}</div>
         </RenderBoundary>
