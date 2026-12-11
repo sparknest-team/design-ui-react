@@ -93,7 +93,15 @@ export function DemoSource({
   const visible = !collapsible || expanded
   const text = labels[locale]
   const en = locale === 'en-US'
-  const syncClipboardSource = copySource ?? copyHelper.syncValue ?? resolvedSource ?? ''
+  const syncText =
+    copySource !== undefined
+      ? copySource
+      : copyHelper.syncValue !== undefined
+        ? copyHelper.syncValue
+        : !copyHelper.hasCopySource && resolvedSource !== undefined
+          ? resolvedSource
+          : undefined
+  const syncClipboardSource = syncText ?? ''
   const staleResult = result && (result.locale !== locale || (syncClipboardSource && result.source !== syncClipboardSource))
   if (staleResult) setResult(undefined)
   const status = staleResult ? undefined : result?.status
@@ -147,19 +155,36 @@ export function DemoSource({
     return ''
   }
 
-  async function copy() {
+  function writeClipboard(request: symbol, textToCopy: string) {
+    navigator.clipboard
+      .writeText(textToCopy)
+      .then(() => {
+        if (latestCopy.current === request) setResult({ source: textToCopy, locale, status: 'copied' })
+      })
+      .catch(() => {
+        if (latestCopy.current !== request) return
+        setExpanded(true)
+        setResult({ source: textToCopy, locale, status: 'manual' })
+      })
+  }
+
+  function copy() {
     const request = Symbol()
     latestCopy.current = request
-    const textToCopy = await resolveClipboardText()
-    if (latestCopy.current !== request) return
-    try {
-      await navigator.clipboard.writeText(textToCopy)
-      if (latestCopy.current === request) setResult({ source: textToCopy, locale, status: 'copied' })
-    } catch {
-      if (latestCopy.current !== request) return
-      setExpanded(true)
-      setResult({ source: textToCopy, locale, status: 'manual' })
+    if (syncText !== undefined) {
+      writeClipboard(request, syncText)
+      return
     }
+    void resolveClipboardText()
+      .then((textToCopy) => {
+        if (latestCopy.current !== request) return
+        writeClipboard(request, textToCopy)
+      })
+      .catch(() => {
+        if (latestCopy.current !== request) return
+        setExpanded(true)
+        setResult({ source: '', locale, status: 'manual' })
+      })
   }
   const toggle = visible ? text.hide : text.source
   const preview = en ? 'Open demo in new tab' : '在新标签页打开示例'
