@@ -24,6 +24,8 @@
   "files": [
     "dist",
     "src/style.css",
+    "src/core/style.css",
+    "src/core/vite-docs.mjs",
     "vite.mjs",
     "vite.d.mts"
   ],

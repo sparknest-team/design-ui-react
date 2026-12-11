@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { DocsSearch, DocsShell } from '../dist/index.js'
+import { localizedDocsPages } from '../vite.mjs'
+
+test('DocsShell renders accessible skip link and #main-content landmark', () => {
+  const htmlZh = renderToStaticMarkup(
+    createElement(
+      DocsShell,
+      {
+        locale: 'zh-CN',
+        header: createElement('header', null, 'Header'),
+        sidebar: createElement('aside', null, 'Sidebar'),
+      },
+      createElement('article', null, 'Body'),
+    ),
+  )
+  assert.match(htmlZh, /class="ds-skip-link"/)
+  assert.match(htmlZh, /href="#main-content"/)
+  assert.match(htmlZh, /跳至主要内容/)
+  assert.match(htmlZh, /<main id="main-content" tabindex="-1"/)
+
+  const htmlEn = renderToStaticMarkup(createElement(DocsShell, { locale: 'en-US' }, 'Content'))
+  assert.match(htmlEn, /Skip to main content/)
+})
+
+test('DocsSearch renders localized trigger button only when items or searchIndexUrl is provided', () => {
+  assert.equal(renderToStaticMarkup(createElement(DocsSearch, { locale: 'zh-CN' })), '')
+
+  const zhHtml = renderToStaticMarkup(
+    createElement(DocsSearch, {
+      locale: 'zh-CN',
+      items: [{ path: '/zh-CN/components/button', title: 'Button 按钮', lang: 'zh-CN' }],
+    }),
+  )
+  assert.match(zhHtml, /class="ds-search-trigger"/)
+  assert.match(zhHtml, /搜索/)
+  assert.match(zhHtml, /⌘K/)
+
+  const enHtml = renderToStaticMarkup(
+    createElement(DocsSearch, {
+      locale: 'en-US',
+      searchIndexUrl: '/__docs-search.json',
+    }),
+  )
+  assert.match(enHtml, /Search/)
+})
+
+test('localizedDocsPages verifies component examples and emits localized static route HTML', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'localized-docs-pages-'))
+  try {
+    await mkdir(join(root, 'src', 'button', '__demos__'), { recursive: true })
+    await writeFile(join(root, 'src', 'button', '__demos__', 'basic.zh-CN.tsx'), 'export default () => null\n')
+    await writeFile(join(root, 'src', 'button', '__demos__', 'basic.en-US.tsx'), 'export default () => null\n')
+
+    const plugin = localizedDocsPages({
+      languages: ['zh-CN', 'en-US'],
+      componentPaths: ['button'],
+      guidePaths: ['guide/quick-start'],
+      examplesDir: 'src',
+      examplesPattern: (lang) => `*/__demos__/*.${lang}.tsx`,
+    })
+    plugin.configResolved({ root, base: './' })
+
+    const emitted = new Map()
+    const bundle = {
+      'index.html': {
+        type: 'asset',
+        source: '<!doctype html><html lang="zh-CN"><head><script src="./assets/app.js"></script></head><body></body></html>',
+      },
+    }
+    plugin.generateBundle.handler.call(
+      {
+        emitFile(asset) {
+          emitted.set(asset.fileName, asset.source)
+        },
+      },
+      {},
+      bundle,
+    )
+
+    assert.equal(emitted.size, 4)
+    const enButton = emitted.get('en-US/components/button/index.html')
+    assert.ok(enButton)
+    assert.match(enButton, /<html lang="en-US">/)
+    assert.match(enButton, /src="\.\.\/\.\.\/\.\.\/assets\/app\.js"/)
+
+    const zhGuide = emitted.get('zh-CN/guide/quick-start/index.html')
+    assert.ok(zhGuide)
+    assert.match(zhGuide, /<html lang="zh-CN">/)
+    assert.match(zhGuide, /src="\.\.\/\.\.\/\.\.\/assets\/app\.js"/)
+
+    const missingPlugin = localizedDocsPages({
+      languages: ['en-US'],
+      componentPaths: ['missing-comp'],
+      examplesDir: 'src',
+    })
+    missingPlugin.configResolved({ root, base: './' })
+    assert.throws(
+      () => missingPlugin.generateBundle.handler.call({ emitFile() {} }, {}, bundle),
+      /Missing en-US documentation examples for missing-comp/,
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
