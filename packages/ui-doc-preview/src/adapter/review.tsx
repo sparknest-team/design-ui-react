@@ -1,6 +1,12 @@
 import { useMemo, useState, type ComponentType } from 'react'
-import { initialReviewValue, parseReviewValue, summarizeReviewEvent, type ReviewConfig, type ReviewField } from './review-state'
-import { reviewTopics } from './review-topics'
+import {
+  initialReviewValue,
+  parseReviewValue,
+  summarizeReviewEvent,
+  type ReviewConfig,
+  type ReviewField,
+} from '../core/review-state'
+import { reviewTopics } from '../core/review-topics'
 
 export interface ReviewCase {
   name: string
@@ -77,7 +83,11 @@ export function ReviewSlot({
           <pre>{summarizeReviewEvent([scope])}</pre>
           {actions.length > 0 && (
             <div className="dsr-review-slot-actions">
-              <input aria-label={`${name} JSON arguments`} value={argsText} onChange={(event) => setArgsText(event.target.value)} />
+              <input
+                aria-label={`${name} JSON arguments`}
+                value={argsText}
+                onChange={(event) => setArgsText(event.target.value)}
+              />
               {actions.map((action) => (
                 <button key={action} type="button" onClick={() => void invoke(action)}>
                   {action}
@@ -173,13 +183,13 @@ export function ReviewPanel({
 
   return (
     <div className="dsr-review-panel">
-      <div className="dsr-review-preview">
-        {children({ props: resolvedProps, enabledSlots, recordEvent })}
-      </div>
+      <div className="dsr-review-preview">{children({ props: resolvedProps, enabledSlots, recordEvent })}</div>
       <div className="dsr-review-controls">
         <div className="dsr-review-toolbar">
           <strong>API Review</strong>
-          <button type="button" onClick={resetAll}>重置 / Reset</button>
+          <button type="button" onClick={resetAll}>
+            重置 / Reset
+          </button>
         </div>
         {topics.map((topic) => (
           <details key={topic.name} open>
@@ -209,7 +219,9 @@ export function ReviewPanel({
                       onChange={(event) => updateField(field, event.target.value)}
                     >
                       {field.options.map((option) => (
-                        <option key={option} value={option}>{option}</option>
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
                       ))}
                     </select>
                   ) : (
