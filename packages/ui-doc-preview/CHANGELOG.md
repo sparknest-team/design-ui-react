@@ -1,5 +1,11 @@
 # @sparknest/ui-doc-preview-react
 
+## 0.3.1
+
+### Patch Changes
+
+- [#9](https://github.com/sparknest-team/design-ui-react/pull/9) [`649e9bf`](https://github.com/sparknest-team/design-ui-react/commit/649e9bf79b41a6264c9122f9040d1c4c60d4b3d7) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Preserve synchronous `navigator.clipboard.writeText` invocation in `DemoSource` when source text is already available synchronously, ensuring browser user-gesture compatibility and deterministic copy race handling.
+
 ## 0.3.0
 
 ### Minor Changes
