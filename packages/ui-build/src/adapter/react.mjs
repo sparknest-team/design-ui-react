@@ -11,6 +11,8 @@ export async function buildLibrary({
   bundledDependencies = [],
   externalDeclarationDependencies,
   tsconfig,
+  target = 'es2019',
+  minify = false,
   root = process.cwd(),
 }) {
   const entry = libraryEntries([...components, ...modules])
@@ -27,7 +29,8 @@ export async function buildLibrary({
     clean: true,
     splitting: true,
     sourcemap: true,
-    target: 'es2019',
+    target,
+    minify,
     deps: {
       neverBundle: ['react', 'react-dom', 'react/jsx-runtime'],
       alwaysBundle: bundledDependencies,
