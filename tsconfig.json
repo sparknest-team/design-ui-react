@@ -10,6 +10,7 @@
     "noEmit": true
   },
   "include": [
+    "packages/ui-doc-preview/src/**/*.ts",
     "packages/ui-doc-preview/src/**/*.tsx"
   ]
 }

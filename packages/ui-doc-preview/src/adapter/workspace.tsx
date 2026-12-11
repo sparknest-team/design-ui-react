@@ -1,17 +1,29 @@
-import { Component, createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
-import type { PlaygroundLibrary } from './playground'
+import {
+  Component,
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from 'react'
+import type { PlaygroundLibrary } from './playground-react'
 
 type Modules = Record<string, object>
 type Locale = 'zh-CN' | 'en-US'
 export const DemoDevMode = createContext(false)
 export const DemoPlayground = createContext<PlaygroundLibrary | undefined>(undefined)
-const DemoFiles = createContext<{ paths: ReadonlyMap<string, string>; copyFiles?: Record<string, string>; browserReady: boolean } | undefined>(undefined)
+const DemoFiles = createContext<
+  { paths: ReadonlyMap<string, string>; copyFiles?: Record<string, string>; browserReady: boolean } | undefined
+>(undefined)
 const subscribeToHydration = () => () => {}
 
 export function useDemoCopySource(source: string, locale: Locale, sourcePath?: string) {
   const workspace = useContext(DemoFiles)
   if (!workspace?.copyFiles) return undefined
-  const file = sourcePath ?? workspace.paths.get(locale + "\0" + source)
+  const file = sourcePath ?? workspace.paths.get(locale + '\0' + source)
   if (!file) return undefined
   return workspace.copyFiles[file]
 }
@@ -19,7 +31,7 @@ export function useDemoCopySource(source: string, locale: Locale, sourcePath?: s
 export function useDemoLinks(source: string, locale: Locale, sourcePath?: string) {
   const workspace = useContext(DemoFiles)
   if (!workspace) return undefined
-  const file = sourcePath ?? workspace.paths.get(locale + "\0" + source)
+  const file = sourcePath ?? workspace.paths.get(locale + '\0' + source)
   if (!file) return undefined
   return {
     file,
@@ -41,8 +53,12 @@ function demoHref(file: string, mode: 'edit' | 'preview', browserReady: boolean)
 
 class RenderBoundary extends Component<{ children: ReactNode }, { error?: string }> {
   state: { error?: string } = {}
-  static getDerivedStateFromError(error: Error) { return { error: String(error) } }
-  render() { return this.state.error ? <pre role="alert">{this.state.error}</pre> : this.props.children }
+  static getDerivedStateFromError(error: Error) {
+    return { error: String(error) }
+  }
+  render() {
+    return this.state.error ? <pre role="alert">{this.state.error}</pre> : this.props.children
+  }
 }
 
 interface WorkspaceProps {
@@ -55,9 +71,27 @@ interface WorkspaceProps {
   children: ReactNode
 }
 
-export function DemoWorkspace({ files, copyFiles, loadModules, wrapDemo, children, devMode = false, playground }: WorkspaceProps) {
-  const paths = useMemo(() => new Map(Object.entries(files).map(([path, code]) => [(path.endsWith(".en-US.tsx") ? "en-US" : "zh-CN") + "\0" + code, path])), [files])
-  const browserReady = useSyncExternalStore(subscribeToHydration, () => true, () => false)
+export function DemoWorkspace({
+  files,
+  copyFiles,
+  loadModules,
+  wrapDemo,
+  children,
+  devMode = false,
+  playground,
+}: WorkspaceProps) {
+  const paths = useMemo(
+    () =>
+      new Map(
+        Object.entries(files).map(([path, code]) => [(path.endsWith('.en-US.tsx') ? 'en-US' : 'zh-CN') + '\0' + code, path]),
+      ),
+    [files],
+  )
+  const browserReady = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  )
   const workspace = useMemo(() => ({ paths, copyFiles, browserReady }), [paths, copyFiles, browserReady])
   const query = browserReady ? new URLSearchParams(window.location.search) : undefined
   const path = query?.get('demo')
@@ -71,8 +105,18 @@ export function DemoWorkspace({ files, copyFiles, loadModules, wrapDemo, childre
     )
   }
   const locale = path.endsWith('.en-US.tsx') ? 'en-US' : 'zh-CN'
-  return <Editor key={path} path={path} initial={files[path]} edit={query?.get('mode') === 'edit'}
-    dir={query?.get('dir') === 'rtl' ? 'rtl' : 'ltr'} locale={locale} loadModules={loadModules} wrapDemo={wrapDemo} />
+  return (
+    <Editor
+      key={path}
+      path={path}
+      initial={files[path]}
+      edit={query?.get('mode') === 'edit'}
+      dir={query?.get('dir') === 'rtl' ? 'rtl' : 'ltr'}
+      locale={locale}
+      loadModules={loadModules}
+      wrapDemo={wrapDemo}
+    />
+  )
 }
 
 interface EditorProps extends Pick<WorkspaceProps, 'loadModules' | 'wrapDemo'> {
@@ -95,11 +139,15 @@ function Editor({ path, initial, edit, dir, locale, loadModules, wrapDemo }: Edi
       try {
         const [{ transform }, modules] = await Promise.all([import('sucrase'), loadModules()])
         const { code } = transform(run.source, {
-          transforms: ['typescript', 'jsx', 'imports'], jsxRuntime: 'automatic', production: true,
+          transforms: ['typescript', 'jsx', 'imports'],
+          jsxRuntime: 'automatic',
+          production: true,
         })
         const exports: { default?: ComponentType } = {}
         const requireModule = (name: string) => {
-          if (!Object.prototype.hasOwnProperty.call(modules, name)) throw new Error((en ? 'Unavailable import: ' : '无法加载模块：') + name)
+          if (!Object.prototype.hasOwnProperty.call(modules, name)) {
+            throw new Error((en ? 'Unavailable import: ' : '无法加载模块：') + name)
+          }
           return { ...modules[name], __esModule: true }
         }
         // Only bundled example files or text explicitly run in this editor reach the compiler.
@@ -108,21 +156,47 @@ function Editor({ path, initial, edit, dir, locale, loadModules, wrapDemo }: Edi
         const compileModule = new Function(...Object.keys(globals), 'return function(require, exports) {' + code + '\n}')
         compileModule(...Object.values(globals))(requireModule, exports)
         if (!exports.default) throw new Error(en ? 'Missing default export' : '缺少默认导出')
-        if (current) { setDemo(() => exports.default); setError('') }
+        if (current) {
+          setDemo(() => exports.default)
+          setError('')
+        }
       } catch (cause) {
-        if (current) { setDemo(undefined); setError(String(cause)) }
+        if (current) {
+          setDemo(undefined)
+          setError(String(cause))
+        }
       }
     }
     void compile()
-    return () => { current = false }
+    return () => {
+      current = false
+    }
   }, [run, loadModules, en])
-  return <div className="dsr-workspace" lang={locale} dir={dir}>
-    {edit && <div className="dsr-editor">
-      <div><label htmlFor="dsr-edit">{path.split('/').pop()}</label>
-        <button type="button" onClick={() => setRun({ source: draft })}>{en ? 'Run' : '运行'}</button></div>
-      <textarea id="dsr-edit" dir="ltr" spellCheck={false} value={draft} onChange={event => setDraft(event.target.value)} />
-    </div>}
-    {error && <pre role="alert">{error}</pre>}
-    {Demo && <RenderBoundary key={run.source}><div className="dsr-workspace-preview">{wrapDemo(<Demo />, locale)}</div></RenderBoundary>}
-  </div>
+  return (
+    <div className="dsr-workspace" lang={locale} dir={dir}>
+      {edit && (
+        <div className="dsr-editor">
+          <div>
+            <label htmlFor="dsr-edit">{path.split('/').pop()}</label>
+            <button type="button" onClick={() => setRun({ source: draft })}>
+              {en ? 'Run' : '运行'}
+            </button>
+          </div>
+          <textarea
+            id="dsr-edit"
+            dir="ltr"
+            spellCheck={false}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </div>
+      )}
+      {error && <pre role="alert">{error}</pre>}
+      {Demo && (
+        <RenderBoundary key={run.source}>
+          <div className="dsr-workspace-preview">{wrapDemo(<Demo />, locale)}</div>
+        </RenderBoundary>
+      )}
+    </div>
+  )
 }
