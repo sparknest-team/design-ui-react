@@ -1,3 +1,5 @@
+import { pickDemoDependencies, submitStackBlitzProject } from '../core/playground'
+
 export interface PlaygroundLibrary {
   name: string
   version: string
@@ -31,9 +33,7 @@ export function createPlaygroundProject(sources: PlaygroundSource[], library: Pl
     'react-dom': reactVersion,
     [library.name]: library.version,
     [iconsPackage]: library.iconsVersion ?? library.version,
-  }
-  for (const [name, version] of Object.entries(library.demoDependencies ?? {})) {
-    if (merged.includes(`'${name}`) || merged.includes(`"${name}`)) dependencies[name] = version
+    ...pickDemoDependencies(merged, library.demoDependencies),
   }
   if (library.resolverPackage && library.resolverName) {
     dependencies[library.resolverPackage] = library.resolverVersion ?? library.version
@@ -54,8 +54,9 @@ export function createPlaygroundProject(sources: PlaygroundSource[], library: Pl
     library.resolverPackage && library.resolverName
       ? `import AutoImport from 'unplugin-auto-import/vite'\nimport { ${library.resolverName} } from '${library.resolverPackage}'\n`
       : ''
-  const resolverPlugin =
-    library.resolverName ? `AutoImport({ resolvers: [${library.resolverName}()], include: [/\\.tsx$/], dts: false }), ` : ''
+  const resolverPlugin = library.resolverName
+    ? `AutoImport({ resolvers: [${library.resolverName}()], include: [/\\.tsx$/], dts: false }), `
+    : ''
 
   files['main.tsx'] = `import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -69,6 +70,7 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 `
+
   files['index.html'] = `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/main.tsx"></script></body></html>`
   files['vite.config.ts'] = `import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -99,26 +101,13 @@ export function openPlayground(sources: PlaygroundSource[], library: PlaygroundL
   tab.opener = null
   try {
     const { files, entry } = createPlaygroundProject(sources, library, english)
-    const doc = tab.document
-    doc.body.textContent = english ? 'Loading playground…' : '正在打开在线示例…'
-    const form = doc.createElement('form')
-    form.method = 'post'
-    form.action = 'https://stackblitz.com/run?startScript=dev&file=' + encodeURIComponent(entry)
-    const fields: Record<string, string> = {
-      'project[title]': `${library.name} · ${entry.split('/').pop()}`,
-      'project[description]': `${library.name} React demo`,
-      'project[template]': 'node',
-    }
-    for (const [name, code] of Object.entries(files)) fields[`project[files][${name}]`] = code
-    for (const [name, value] of Object.entries(fields)) {
-      const input = doc.createElement('input')
-      input.type = 'hidden'
-      input.name = name
-      input.value = value
-      form.append(input)
-    }
-    doc.body.append(form)
-    form.submit()
+    tab.document.body.textContent = english ? 'Loading playground…' : '正在打开在线示例…'
+    submitStackBlitzProject(tab, {
+      files,
+      entry,
+      title: `${library.name} · ${entry.split('/').pop()}`,
+      description: `${library.name} React demo`,
+    })
   } catch (error) {
     tab.close()
     throw error
