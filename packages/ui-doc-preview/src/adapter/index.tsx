@@ -212,6 +212,9 @@ export function DemoPreview({ title, children, source, copySource, description, 
 
 export { MobilePreview } from './mobile-preview'
 export { DocsNavigation } from './docs-navigation'
+export { DocsSearch, type DocsSearchItem, type DocsSearchProps } from './docs-search'
+export { DocsShell, type DocsShellProps } from './docs-shell'
+export { loadSource, type SourceData } from '../core/source-data'
 export { ReviewSuite, ReviewSlot, ReviewPanel, type ReviewCase, type ReviewPanelRenderContext } from './review'
 export {
   defineReviewConfig,
