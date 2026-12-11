@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { DocsSearch, DocsShell } from '../dist/index.js'
+import { DemoSource, DemoWorkspace, DocsSearch, DocsShell } from '../dist/index.js'
 import { localizedDocsPages } from '../vite.mjs'
 
 test('DocsShell renders accessible skip link and #main-content landmark', () => {
@@ -64,6 +64,7 @@ test('localizedDocsPages verifies component examples and emits localized static 
       guidePaths: ['guide/quick-start'],
       examplesDir: 'src',
       examplesPattern: (lang) => `*/__demos__/*.${lang}.tsx`,
+      siteTitle: 'Test React Docs',
     })
     plugin.configResolved({ root, base: './' })
 
@@ -71,7 +72,7 @@ test('localizedDocsPages verifies component examples and emits localized static 
     const bundle = {
       'index.html': {
         type: 'asset',
-        source: '<!doctype html><html lang="zh-CN"><head><script src="./assets/app.js"></script></head><body></body></html>',
+        source: '<!doctype html><html lang="zh-CN"><head><title>Test</title><script src="./assets/app.js"></script></head><body><div id="root"></div></body></html>',
       },
     }
     plugin.generateBundle.handler.call(
@@ -88,11 +89,15 @@ test('localizedDocsPages verifies component examples and emits localized static 
     const enButton = emitted.get('en-US/components/button/index.html')
     assert.ok(enButton)
     assert.match(enButton, /<html lang="en-US">/)
+    assert.match(enButton, /<title>Button \| Test React Docs<\/title>/)
+    assert.match(enButton, /<meta name="description"/)
+    assert.match(enButton, /<div id="root"><main id="main-content" class="ds-main ds-ssr-content"><article class="ds-md-doc"><h1>Button<\/h1>/)
     assert.match(enButton, /src="\.\.\/\.\.\/\.\.\/assets\/app\.js"/)
 
     const zhGuide = emitted.get('zh-CN/guide/quick-start/index.html')
     assert.ok(zhGuide)
     assert.match(zhGuide, /<html lang="zh-CN">/)
+    assert.match(zhGuide, /<title>Quick Start \| Test React Docs<\/title>/)
     assert.match(zhGuide, /src="\.\.\/\.\.\/\.\.\/assets\/app\.js"/)
 
     const missingPlugin = localizedDocsPages({
@@ -108,4 +113,27 @@ test('localizedDocsPages verifies component examples and emits localized static 
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('DemoWorkspace supports lazy file loaders and still renders edit/preview links via sourcePath', () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      DemoWorkspace,
+      {
+        files: { '/src/button/__demos__/Basic.en-US.tsx': async () => 'export default () => null' },
+        copyFiles: { '/src/button/__demos__/Basic.en-US.tsx': async () => 'import { Button } from "x";\nexport default () => null' },
+        loadModules: async () => ({}),
+        wrapDemo: (demo) => demo,
+      },
+      createElement(DemoSource, {
+        sourcePath: '/src/button/__demos__/Basic.en-US.tsx',
+        loadSource: async () => 'export default () => null',
+        locale: 'en-US',
+        collapsible: true,
+      }),
+    ),
+  )
+  assert.match(html, /Edit online/)
+  assert.match(html, /Basic\.en-US\.tsx/)
+  assert.match(html, /aria-expanded="false"/)
 })
