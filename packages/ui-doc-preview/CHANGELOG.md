@@ -1,5 +1,11 @@
 # @sparknest/ui-doc-preview-react
 
+## 0.3.2
+
+### Patch Changes
+
+- [#11](https://github.com/sparknest-team/design-ui-react/pull/11) [`a706ed8`](https://github.com/sparknest-team/design-ui-react/commit/a706ed81791fbf6f170d17b62540c60ac4f1dd8b) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Add SSR coverage for lazy `DemoSource` `loadSource` loading state and republish package tarball.
+
 ## 0.3.1
 
 ### Patch Changes
