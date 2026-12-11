@@ -54,3 +54,12 @@ test('renders authored source when copySource differs from displayed source', ()
   assert.doesNotMatch(html, /import/)
   assert.match(html, /CLink/)
 })
+
+test('renders loading placeholder for non-collapsible lazy loadSource before client fetch', () => {
+  const html = renderToStaticMarkup(createElement(DemoSource, {
+    loadSource: async () => 'export default () => null',
+    sourcePath: '/src/button/__demos__/Basic.zh-CN.tsx',
+    locale: 'zh-CN',
+  }))
+  assert.match(html, /正在加载源码/)
+})
