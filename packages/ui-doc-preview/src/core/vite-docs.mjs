@@ -1,8 +1,133 @@
-import { existsSync, globSync, readFileSync } from 'node:fs'
-import { relative, resolve, sep } from 'node:path'
+import { existsSync, globSync, readFileSync, statSync } from 'node:fs'
+import { extname, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { transform } from 'sucrase'
 
 const registryId = 'virtual:demo-source-modules'
+const LOCAL_PKG_MARKER = '/__ds_local_pkg__/'
+const ALLOWED_LOCAL_PKG_SLOTS = new Set(['ui', 'icons', 'shared', 'use'])
+
+function pickEsmExportTarget(value) {
+  if (typeof value === 'string') return value
+  if (value && typeof value === 'object') {
+    for (const key of ['import', 'module', 'browser', 'default']) {
+      if (key in value) {
+        const hit = pickEsmExportTarget(value[key])
+        if (hit) return hit
+      }
+    }
+  }
+  return undefined
+}
+
+function resolveSubpathFromPackageJson(pkgJson, subpath) {
+  const exportsField = pkgJson?.exports
+  const exportKey = subpath ? `./${subpath}` : '.'
+  if (exportsField && typeof exportsField === 'object') {
+    if (Object.prototype.hasOwnProperty.call(exportsField, exportKey)) {
+      const hit = pickEsmExportTarget(exportsField[exportKey])
+      if (hit) return hit
+    }
+    for (const [pattern, entry] of Object.entries(exportsField)) {
+      const starIdx = pattern.indexOf('*')
+      if (starIdx === -1) continue
+      const pre = pattern.slice(0, starIdx)
+      const post = pattern.slice(starIdx + 1)
+      if (exportKey.startsWith(pre) && exportKey.endsWith(post) && exportKey.length >= pre.length + post.length) {
+        const captured = exportKey.slice(pre.length, exportKey.length - post.length)
+        const hit = pickEsmExportTarget(entry)
+        if (hit) return hit.replaceAll('*', captured)
+      }
+    }
+  }
+  if (!subpath && typeof pkgJson?.module === 'string') {
+    return pkgJson.module.startsWith('.') ? pkgJson.module : `./${pkgJson.module}`
+  }
+  return undefined
+}
+
+function localPkgMimeType(filePath) {
+  switch (extname(filePath).toLowerCase()) {
+    case '.js':
+    case '.mjs':
+      return 'application/javascript; charset=utf-8'
+    case '.css':
+      return 'text/css; charset=utf-8'
+    case '.json':
+    case '.map':
+      return 'application/json; charset=utf-8'
+    case '.svg':
+      return 'image/svg+xml'
+    default:
+      return 'application/octet-stream'
+  }
+}
+
+function createLocalPackagesMiddleware(getRootDir) {
+  return (req, res, next) => {
+    const rawUrl = req.url?.split('?')[0] ?? ''
+    const idx = rawUrl.indexOf(LOCAL_PKG_MARKER)
+    if (idx === -1) return next()
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204
+      res.end()
+      return
+    }
+    const prefix = rawUrl.slice(0, idx)
+    const tail = decodeURIComponent(rawUrl.slice(idx + LOCAL_PKG_MARKER.length))
+    if (tail === 'ping') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end('{"ok":true}')
+      return
+    }
+    const slash = tail.indexOf('/')
+    const slot = slash === -1 ? tail : tail.slice(0, slash)
+    const subpath = slash === -1 ? '' : tail.slice(slash + 1).replace(/^\/+/, '')
+    if (!ALLOWED_LOCAL_PKG_SLOTS.has(slot)) {
+      res.statusCode = 404
+      res.end()
+      return
+    }
+    const baseRoot = getRootDir()
+    let pkgDir = resolve(baseRoot, '..', slot)
+    if (!existsSync(resolve(pkgDir, 'package.json')) && slot === 'ui' && existsSync(resolve(baseRoot, 'package.json'))) {
+      pkgDir = resolve(baseRoot)
+    }
+    if (subpath) {
+      const candidate = resolve(pkgDir, subpath)
+      if (candidate.startsWith(pkgDir + sep) && existsSync(candidate) && statSync(candidate).isFile()) {
+        res.setHeader('Content-Type', localPkgMimeType(candidate))
+        res.setHeader('Cache-Control', 'no-cache')
+        res.end(readFileSync(candidate))
+        return
+      }
+    }
+    const pkgJsonPath = resolve(pkgDir, 'package.json')
+    if (existsSync(pkgJsonPath)) {
+      try {
+        const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8'))
+        const relTarget = resolveSubpathFromPackageJson(pkgJson, subpath)
+        if (relTarget) {
+          const targetFile = resolve(pkgDir, relTarget)
+          if (targetFile.startsWith(pkgDir + sep) && existsSync(targetFile) && statSync(targetFile).isFile()) {
+            const normalizedRel = relative(pkgDir, targetFile).split(sep).join('/')
+            res.statusCode = 302
+            res.setHeader('Location', `${prefix}${LOCAL_PKG_MARKER}${slot}/${normalizedRel}`)
+            res.end()
+            return
+          }
+        }
+      } catch {
+        // Fall through to 404
+      }
+    }
+    res.statusCode = 404
+    res.end()
+  }
+}
 
 function importTransform(autoImportPlugin) {
   const hook = [autoImportPlugin].flat().find((plugin) => plugin?.transform)?.transform
@@ -74,6 +199,18 @@ export function demoSourceModules(resolveComponent, { identifiers = [] } = {}) {
     name: 'demo-source-modules',
     configResolved(config) {
       root = config.root
+      if (!import.meta.url.startsWith('file:')) return
+      const allow = config.server?.fs?.allow
+      if (!Array.isArray(allow)) return
+      const pkgRoot = resolve(fileURLToPath(import.meta.url), '../../..')
+      if (!allow.includes(pkgRoot)) allow.push(pkgRoot)
+      const repoRoot = resolve(pkgRoot, '../..')
+      if (existsSync(resolve(repoRoot, 'pnpm-workspace.yaml')) && !allow.includes(repoRoot)) {
+        allow.push(repoRoot)
+      }
+    },
+    configureServer(server) {
+      server.middlewares.use(createLocalPackagesMiddleware(() => root))
     },
     resolveId(id) {
       if (id === registryId) return '\0' + id
