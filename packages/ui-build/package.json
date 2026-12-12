@@ -1,6 +1,6 @@
 {
   "name": "@sparknest/ui-build-react",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Independent React component library build core",
   "repository": {
     "type": "git",
