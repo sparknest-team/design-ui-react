@@ -1,5 +1,11 @@
 # @sparknest/ui-doc-preview-react
 
+## 0.5.0
+
+### Minor Changes
+
+- [#17](https://github.com/sparknest-team/design-ui-react/pull/17) [`c2ce01e`](https://github.com/sparknest-team/design-ui-react/commit/c2ce01e9fa394c54e9ef251e7b82f313ca096124) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Add automatic global-first network probing with CN mirror fallback and manual CDN source switching in `DemoWorkspace`, support local `es/` package serving in Vite dev sandboxes for unpublished UI packages, fix WHATWG Import Map trailing-slash prefix/subpath/style mappings and stuck compiling states, and remove obsolete `ui-playground` boundary rules.
+
 ## 0.4.1
 
 ### Patch Changes
