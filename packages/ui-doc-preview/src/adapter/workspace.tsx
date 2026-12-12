@@ -1,3 +1,4 @@
+import { Prism } from 'prism-react-renderer'
 import {
   Component,
   createContext,
@@ -5,15 +6,31 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentType,
+  type KeyboardEvent,
   type ReactNode,
+  type UIEvent,
 } from 'react'
+import {
+  buildPlaygroundShareUrl,
+  buildReactSandboxHtml,
+  decodePlaygroundState,
+  fetchNpmPackageVersions,
+  PLAYGROUND_HASH_PREFIX,
+  transpileTypeScript,
+  type PlaygroundDirection,
+  type PlaygroundLocale,
+  type PlaygroundSandboxConfig,
+  type PlaygroundState,
+  type PlaygroundThemeMode,
+} from '../core/sandbox'
 import type { PlaygroundLibrary } from './playground-react'
 
 type Modules = Record<string, object>
-type Locale = 'zh-CN' | 'en-US'
+type Locale = PlaygroundLocale
 export type DemoFileEntry = string | (() => Promise<string>)
 
 export const DemoDevMode = createContext(false)
@@ -75,24 +92,45 @@ function demoHref(file: string, mode: 'edit' | 'preview', browserReady: boolean)
   return url.href
 }
 
-class RenderBoundary extends Component<{ children: ReactNode }, { error?: string }> {
+class RenderBoundary extends Component<{ children: ReactNode; onError?: (msg: string) => void }, { error?: string }> {
   state: { error?: string } = {}
   static getDerivedStateFromError(error: Error) {
     return { error: String(error) }
   }
+  componentDidCatch(error: Error) {
+    this.props.onError?.(error.stack ?? String(error))
+  }
   render() {
-    return this.state.error ? <pre role="alert">{this.state.error}</pre> : this.props.children
+    return this.state.error ? <pre className="ds-pg-error" role="alert">{this.state.error}</pre> : this.props.children
   }
 }
 
 interface WorkspaceProps {
   devMode?: boolean
   playground?: PlaygroundLibrary
+  defaultMobileViewport?: boolean
   files: Record<string, DemoFileEntry>
   copyFiles?: Record<string, DemoFileEntry>
   loadModules: () => Promise<Modules>
   wrapDemo: (demo: ReactNode, locale: Locale) => ReactNode
   children: ReactNode
+}
+
+function normalizeVersion(raw?: string, fallback = '19.0.0'): string {
+  if (!raw) return fallback
+  return raw.replace(/^[^0-9]*/, '') || fallback
+}
+
+function defaultStarterCode(playground?: PlaygroundLibrary): string {
+  const pkg = playground?.name ?? '@cedar-design/ui-react'
+  return `import { useState } from "react";
+import { Button } from "${pkg}";
+
+export default function App() {
+  const [count, setCount] = useState(0);
+  return <Button status="primary" onClick={() => setCount(c => c + 1)}>Count: {count}</Button>;
+}
+`
 }
 
 export function DemoWorkspace({
@@ -103,6 +141,7 @@ export function DemoWorkspace({
   children,
   devMode = false,
   playground,
+  defaultMobileViewport = false,
 }: WorkspaceProps) {
   const { paths, knownFiles } = useMemo(() => {
     const map = new Map<string, string>()
@@ -125,8 +164,13 @@ export function DemoWorkspace({
     [paths, knownFiles, copyFiles, browserReady],
   )
   const query = browserReady ? new URLSearchParams(window.location.search) : undefined
-  const path = query?.get('demo')
-  if (!path || !Object.prototype.hasOwnProperty.call(files, path)) {
+  const hashState = browserReady ? decodePlaygroundState(window.location.hash) : undefined
+  const path = query?.get('demo') ?? undefined
+  const mode = query?.get('mode')
+  const hasKnownDemo = Boolean(path && Object.prototype.hasOwnProperty.call(files, path))
+  const isStandaloneHashEdit = Boolean(hashState || mode === 'edit')
+
+  if (!hasKnownDemo && !isStandaloneHashEdit) {
     return (
       <DemoDevMode.Provider value={devMode}>
         <DemoPlayground.Provider value={playground}>
@@ -135,46 +179,152 @@ export function DemoWorkspace({
       </DemoDevMode.Provider>
     )
   }
-  const locale = path.endsWith('.en-US.tsx') ? 'en-US' : 'zh-CN'
+
+  const locale: Locale =
+    hashState?.locale ??
+    (path?.endsWith('.en-US.tsx') || query?.get('lang') === 'en-US' ? 'en-US' : 'zh-CN')
+  const initialEntry: DemoFileEntry = hasKnownDemo
+    ? (copyFiles?.[path!] ?? files[path!])
+    : defaultStarterCode(playground)
+
   return (
     <Editor
-      key={path}
+      key={path ?? 'playground'}
       path={path}
-      initial={files[path]}
-      edit={query?.get('mode') === 'edit'}
-      dir={query?.get('dir') === 'rtl' ? 'rtl' : 'ltr'}
+      initial={initialEntry}
+      hashState={hashState}
+      edit={mode === 'edit' || Boolean(hashState)}
+      initialDir={hashState?.dir ?? (query?.get('dir') === 'rtl' ? 'rtl' : 'ltr')}
       locale={locale}
+      playground={playground}
+      defaultMobileViewport={defaultMobileViewport}
       loadModules={loadModules}
       wrapDemo={wrapDemo}
     />
   )
 }
 
-interface EditorProps extends Pick<WorkspaceProps, 'loadModules' | 'wrapDemo'> {
-  path: string
+interface EditorProps extends Pick<WorkspaceProps, 'loadModules' | 'wrapDemo' | 'playground' | 'defaultMobileViewport'> {
+  path?: string
   initial: DemoFileEntry
+  hashState?: Partial<PlaygroundState>
   edit: boolean
-  dir: 'ltr' | 'rtl'
+  initialDir: PlaygroundDirection
   locale: Locale
 }
 
-function Editor({ path, initial, edit, dir, locale, loadModules, wrapDemo }: EditorProps) {
-  const [draft, setDraft] = useState(() => (typeof initial === 'string' ? initial : ''))
-  const [run, setRun] = useState<{ source: string } | undefined>(() =>
-    typeof initial === 'string' ? { source: initial } : undefined,
+function renderPrismToken(token: Prism.TokenStream, index = 0): ReactNode {
+  if (typeof token === 'string') return token
+  if (Array.isArray(token)) return token.map(renderPrismToken)
+  return (
+    <span key={index} className={'dsr-token-' + token.type}>
+      {renderPrismToken(token.content)}
+    </span>
   )
-  const [Demo, setDemo] = useState<ComponentType>()
-  const [error, setError] = useState('')
-  const en = locale === 'en-US'
+}
 
+function readHostTheme(): PlaygroundThemeMode {
+  if (typeof document === 'undefined') return 'light'
+  const root = document.documentElement
+  return root.dataset.theme === 'dark' ||
+    root.getAttribute('cedar-theme') === 'dark' ||
+    root.getAttribute('maple-theme') === 'dark'
+    ? 'dark'
+    : 'light'
+}
+
+function Editor({
+  path,
+  initial,
+  hashState,
+  edit,
+  initialDir,
+  locale,
+  playground,
+  defaultMobileViewport = false,
+  loadModules,
+  wrapDemo,
+}: EditorProps) {
+  const en = locale === 'en-US'
+  const sandboxConfig = useMemo<PlaygroundSandboxConfig>(
+    () => ({
+      framework: 'react',
+      packageName: playground?.name ?? '@cedar-design/ui-react',
+      currentVersion: normalizeVersion(playground?.version, '0.1.0-alpha.0'),
+      iconsPackage: playground?.iconsName,
+      iconsVersion: playground?.iconsVersion ? normalizeVersion(playground.iconsVersion) : undefined,
+      frameworkVersion: normalizeVersion(playground?.reactVersion, '19.2.0'),
+    }),
+    [playground],
+  )
+
+  const initialCodeSync = hashState?.code ?? (typeof initial === 'string' ? initial : '')
+  const [originalSource, setOriginalSource] = useState(typeof initial === 'string' ? initial : '')
+  const [draft, setDraft] = useState(initialCodeSync)
+  const [uiVersion, setUiVersion] = useState(hashState?.uiVersion ?? 'local')
+  const [frameworkVersion, setFrameworkVersion] = useState(hashState?.frameworkVersion ?? 'local')
+  const [tsVersion, setTsVersion] = useState(hashState?.tsVersion ?? 'auto')
+  const [theme, setTheme] = useState<PlaygroundThemeMode>(() => hashState?.theme ?? readHostTheme())
+  const [dir, setDir] = useState<PlaygroundDirection>(initialDir)
+  const [mobileViewport, setMobileViewport] = useState(
+    () => defaultMobileViewport || sandboxConfig.packageName.includes('maple'),
+  )
+  const [uiVersions, setUiVersions] = useState<string[]>([])
+  const [reactVersions, setReactVersions] = useState<string[]>([])
+  const [tsVersions, setTsVersions] = useState<string[]>([])
+  const [shareHint, setShareHint] = useState('')
+  const [compiledKey, setCompiledKey] = useState('')
+  const [error, setError] = useState('')
+
+  const needsTrustConfirmation = Boolean(hashState?.code && uiVersion === 'local' && frameworkVersion === 'local')
+  const [trustedLocalShared, setTrustedLocalShared] = useState(!needsTrustConfirmation)
+  const [runSeq, setRunSeq] = useState(() => (initialCodeSync && !needsTrustConfirmation ? 1 : 0))
+  const [executedCode, setExecutedCode] = useState(() => (initialCodeSync && !needsTrustConfirmation ? initialCodeSync : ''))
+  const [Demo, setDemo] = useState<ComponentType>()
+  const [sandboxHtml, setSandboxHtml] = useState('')
+  const [autoRun, setAutoRun] = useState(true)
+  const mounted = useRef(true)
+  const highlightRef = useRef<HTMLPreElement>(null)
+  const gutterRef = useRef<HTMLDivElement>(null)
+  const autoRunTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  const isCdnMode = uiVersion !== 'local' || frameworkVersion !== 'local'
+  const compileTargetKey = `${runSeq}|${uiVersion}|${frameworkVersion}|${tsVersion}|${theme}|${dir}|${locale}`
+  const compiling = Boolean(executedCode && (isCdnMode || trustedLocalShared) && compiledKey !== compileTargetKey)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      if (autoRunTimer.current) clearTimeout(autoRunTimer.current)
+    }
+  }, [])
+
+  // Apply host theme & direction attributes for local preview mode
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.theme = theme
+    root.style.setProperty('color-scheme', theme)
+    if (sandboxConfig.packageName.includes('cedar')) {
+      root.setAttribute('cedar-theme', theme)
+    } else if (sandboxConfig.packageName.includes('maple')) {
+      root.setAttribute('maple-theme', theme)
+    }
+  }, [theme, sandboxConfig.packageName])
+
+  // Load initial file entry if lazy
   useEffect(() => {
     if (typeof initial !== 'function') return
     let active = true
     void initial()
       .then((source) => {
         if (!active) return
-        setDraft(source)
-        setRun({ source })
+        setOriginalSource(source)
+        if (!hashState?.code) {
+          setDraft(source)
+          setExecutedCode(source)
+          setRunSeq((n) => n + 1)
+        }
       })
       .catch((cause) => {
         if (active) setError(String(cause))
@@ -182,73 +332,461 @@ function Editor({ path, initial, edit, dir, locale, loadModules, wrapDemo }: Edi
     return () => {
       active = false
     }
-  }, [initial])
+  }, [initial, hashState?.code])
 
+  // Fetch npm version lists in edit mode
   useEffect(() => {
-    if (!run) return
+    if (!edit) return
+    let active = true
+    void Promise.all([
+      fetchNpmPackageVersions(sandboxConfig.packageName, {
+        limit: 30,
+        includePrerelease: true,
+        fallback: [sandboxConfig.currentVersion],
+      }),
+      fetchNpmPackageVersions('react', {
+        minMajor: 18,
+        limit: 35,
+        fallback: [sandboxConfig.frameworkVersion, '19.1.0', '18.3.1'],
+      }),
+      fetchNpmPackageVersions('typescript', {
+        minMajor: 5,
+        limit: 30,
+        fallback: ['5.8.3', '5.7.3', '5.6.3', '5.5.4', '5.4.5'],
+      }),
+    ]).then(([uiList, reactList, tsList]) => {
+      if (!active) return
+      setUiVersions(uiList)
+      setReactVersions(reactList)
+      setTsVersions(tsList)
+    })
+    return () => {
+      active = false
+    }
+  }, [edit, sandboxConfig])
+
+  // Listen for runtime errors reported by isolated sandbox iframe
+  useEffect(() => {
+    if (!isCdnMode) return
+    function onMessage(event: MessageEvent) {
+      const data = event.data as { type?: string; message?: string } | null
+      if (!data || typeof data !== 'object') return
+      if (data.type === 'ds-playground-error' && typeof data.message === 'string') {
+        setError(data.message)
+      } else if (data.type === 'ds-playground-ready') {
+        setCompiledKey(compileTargetKey)
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [isCdnMode, compileTargetKey])
+
+  const triggerRun = useCallback(
+    (source: string) => {
+      if (autoRunTimer.current) clearTimeout(autoRunTimer.current)
+      setTrustedLocalShared(true)
+      setExecutedCode(source)
+      setRunSeq((n) => n + 1)
+    },
+    [],
+  )
+
+  const handleDraftChange = useCallback(
+    (next: string) => {
+      setDraft(next)
+      if (!autoRun || (!isCdnMode && !trustedLocalShared)) return
+      if (autoRunTimer.current) clearTimeout(autoRunTimer.current)
+      autoRunTimer.current = setTimeout(() => {
+        if (!mounted.current) return
+        setExecutedCode(next)
+        setRunSeq((n) => n + 1)
+      }, 420)
+    },
+    [autoRun, isCdnMode, trustedLocalShared],
+  )
+
+  const handleEditorScroll = useCallback((event: UIEvent<HTMLTextAreaElement>) => {
+    const el = event.currentTarget
+    if (highlightRef.current) {
+      highlightRef.current.scrollTop = el.scrollTop
+      highlightRef.current.scrollLeft = el.scrollLeft
+    }
+    if (gutterRef.current) {
+      gutterRef.current.scrollTop = el.scrollTop
+    }
+  }, [])
+
+  const highlightedCode = useMemo(
+    () => renderPrismToken(Prism.tokenize(draft.endsWith('\n') ? draft + ' ' : draft, Prism.languages.tsx)),
+    [draft],
+  )
+  const lineCount = useMemo(() => Math.max(1, draft.split('\n').length), [draft])
+
+  // Compile & execute whenever runSeq or version/environment settings change
+  useEffect(() => {
+    if (!executedCode || (!isCdnMode && !trustedLocalShared)) return
     let current = true
-    async function compile() {
+
+    async function compileAndRun() {
       try {
-        const [{ transform }, modules] = await Promise.all([import('sucrase'), loadModules()])
-        const { code } = transform(run!.source, {
-          transforms: ['typescript', 'jsx', 'imports'],
-          jsxRuntime: 'automatic',
-          production: true,
-        })
+        if (isCdnMode) {
+          let compiledCode: string
+          let diagnostics: string[] = []
+          if (tsVersion !== 'auto') {
+            const res = await transpileTypeScript(executedCode, {
+              tsVersion,
+              jsx: 'react',
+              moduleFormat: 'esm',
+              fileName: 'App.tsx',
+            })
+            compiledCode = res.code
+            diagnostics = res.diagnostics
+          } else {
+            const { transform } = await import('sucrase')
+            compiledCode = transform(executedCode, {
+              transforms: ['typescript', 'jsx'],
+              jsxRuntime: 'automatic',
+              production: true,
+            }).code
+          }
+          if (!current) return
+          const html = buildReactSandboxHtml({
+            config: sandboxConfig,
+            state: {
+              code: executedCode,
+              uiVersion,
+              frameworkVersion,
+              tsVersion,
+              theme,
+              dir,
+              locale,
+            },
+            compiledCode,
+          })
+          setDemo(undefined)
+          setSandboxHtml(html)
+          setError(diagnostics.length ? diagnostics.join('\n') : '')
+          return
+        }
+
+        // Local fast-path: compile to CJS and execute against live workspace modules
+        const modules = await loadModules()
+        let code: string
+        let diagnostics: string[] = []
+        if (tsVersion !== 'auto') {
+          const res = await transpileTypeScript(executedCode, {
+            tsVersion,
+            jsx: 'react',
+            moduleFormat: 'cjs',
+            fileName: 'App.tsx',
+          })
+          code = res.code
+          diagnostics = res.diagnostics
+        } else {
+          const { transform } = await import('sucrase')
+          code = transform(executedCode, {
+            transforms: ['typescript', 'jsx', 'imports'],
+            jsxRuntime: 'automatic',
+            production: true,
+          }).code
+        }
         const exports: { default?: ComponentType } = {}
         const requireModule = (name: string) => {
           if (!Object.prototype.hasOwnProperty.call(modules, name)) {
-            throw new Error((en ? 'Unavailable import: ' : '无法加载模块：') + name)
+            throw new Error(
+              (en
+                ? 'Unavailable local import (switch UI or React version to CDN mode to load external npm packages): '
+                : '本地模式不支持该模块（如需引入外部包，请切换 UI 或 React 版本使用 CDN 沙箱）：') + name,
+            )
           }
           return { ...modules[name], __esModule: true }
         }
-        // Only bundled example files or text explicitly run in this editor reach the compiler.
         const globals = modules['virtual:demo-globals'] ?? {}
-        // A separate function scope lets the edited file shadow any auto-import.
         const compileModule = new Function(...Object.keys(globals), 'return function(require, exports) {' + code + '\n}')
         compileModule(...Object.values(globals))(requireModule, exports)
         if (!exports.default) throw new Error(en ? 'Missing default export' : '缺少默认导出')
         if (current) {
+          setSandboxHtml('')
           setDemo(() => exports.default)
-          setError('')
+          setError(diagnostics.length ? diagnostics.join('\n') : '')
+          setCompiledKey(compileTargetKey)
         }
       } catch (cause) {
         if (current) {
           setDemo(undefined)
+          setSandboxHtml('')
           setError(String(cause))
+          setCompiledKey(compileTargetKey)
         }
       }
     }
-    void compile()
+    void compileAndRun()
     return () => {
       current = false
     }
-  }, [run, loadModules, en])
+  }, [compileTargetKey, executedCode, isCdnMode, trustedLocalShared, uiVersion, frameworkVersion, tsVersion, theme, dir, locale, sandboxConfig, loadModules, en])
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if ((event.metaKey || event.ctrlKey) && (event.key === 'Enter' || event.key.toLowerCase() === 's')) {
+      event.preventDefault()
+      triggerRun(draft)
+      return
+    }
+    if (event.key === 'Tab') {
+      event.preventDefault()
+      const el = event.currentTarget
+      const start = el.selectionStart
+      const end = el.selectionEnd
+      const next = draft.slice(0, start) + '  ' + draft.slice(end)
+      setDraft(next)
+      requestAnimationFrame(() => {
+        el.selectionStart = el.selectionEnd = start + 2
+      })
+    }
+  }
+
+  async function handleShare() {
+    const shareUrl = buildPlaygroundShareUrl(
+      window.location.href,
+      {
+        code: draft,
+        uiVersion,
+        frameworkVersion,
+        tsVersion,
+        theme,
+        dir,
+        locale,
+      },
+      path,
+    )
+    window.history.replaceState({}, '', shareUrl)
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      setShareHint(en ? 'Repro URL copied' : '已复制复现链接')
+    } catch {
+      setShareHint(en ? 'URL updated in address bar' : '复现链接已更新至地址栏')
+    }
+    setTimeout(() => {
+      if (mounted.current) setShareHint('')
+    }, 2200)
+  }
+
+  function handleReset() {
+    const base = originalSource || defaultStarterCode(playground)
+    setDraft(base)
+    setUiVersion('local')
+    setFrameworkVersion('local')
+    setTsVersion('auto')
+    setError('')
+    const url = new URL(window.location.href)
+    if (url.hash.slice(1).startsWith(PLAYGROUND_HASH_PREFIX)) {
+      url.hash = ''
+      window.history.replaceState({}, '', url.href)
+    }
+    triggerRun(base)
+  }
+
+  if (!edit) {
+    return (
+      <div className="dsr-workspace" lang={locale} dir={dir}>
+        {error && <pre className="ds-pg-error" role="alert">{error}</pre>}
+        {Demo && executedCode && (
+          <RenderBoundary key={runSeq}>
+            <div className="dsr-workspace-preview">{wrapDemo(<Demo />, locale)}</div>
+          </RenderBoundary>
+        )}
+      </div>
+    )
+  }
+
+  const fileName = path?.split('/').pop() ?? 'App.tsx'
+  const brandTitle = sandboxConfig.packageName.includes('maple') ? 'Maple React Playground' : 'Cedar React Playground'
+  const envBadge = `${sandboxConfig.packageName}@${uiVersion === 'local' ? 'local' : uiVersion} · react@${frameworkVersion === 'local' ? 'local' : frameworkVersion} · ts@${tsVersion}`
+
   return (
-    <div className="dsr-workspace" lang={locale} dir={dir}>
-      {edit && (
-        <div className="dsr-editor">
-          <div>
-            <label htmlFor="dsr-edit">{path.split('/').pop()}</label>
-            <button type="button" onClick={() => setRun({ source: draft })}>
-              {en ? 'Run' : '运行'}
-            </button>
-          </div>
-          <textarea
-            id="dsr-edit"
-            dir="ltr"
-            spellCheck={false}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
+    <div className="ds-pg" lang={locale}>
+      <header className="ds-pg-header">
+        <div className="ds-pg-group">
+          <span className="ds-pg-brand">
+            <span className="ds-pg-brand-dot" aria-hidden="true" />
+            <span>{brandTitle}</span>
+          </span>
+          <label className="ds-pg-field">
+            <span>UI</span>
+            <select
+              className="ds-pg-select"
+              aria-label={en ? 'UI library version' : '组件库版本'}
+              value={uiVersion}
+              onChange={(e) => {
+                setUiVersion(e.target.value)
+                if (!executedCode && draft) triggerRun(draft)
+              }}
+            >
+              <option value="local">{en ? `local (${sandboxConfig.currentVersion})` : `当前本地 (${sandboxConfig.currentVersion})`}</option>
+              {uiVersions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ds-pg-field">
+            <span>React</span>
+            <select
+              className="ds-pg-select"
+              aria-label={en ? 'React version' : 'React 版本'}
+              value={frameworkVersion}
+              onChange={(e) => {
+                setFrameworkVersion(e.target.value)
+                if (!executedCode && draft) triggerRun(draft)
+              }}
+            >
+              <option value="local">{en ? `local (${sandboxConfig.frameworkVersion})` : `当前本地 (${sandboxConfig.frameworkVersion})`}</option>
+              {reactVersions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ds-pg-field">
+            <span>TS</span>
+            <select
+              className="ds-pg-select"
+              aria-label={en ? 'TypeScript version' : 'TypeScript 版本'}
+              value={tsVersion}
+              onChange={(e) => {
+                setTsVersion(e.target.value)
+                if (!executedCode && draft) triggerRun(draft)
+              }}
+            >
+              <option value="auto">{en ? 'fast (sucrase)' : '极速 (sucrase)'}</option>
+              {tsVersions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="ds-pg-group">
+          <button
+            type="button"
+            className={'ds-pg-btn' + (autoRun ? ' ds-pg-btn--active' : '')}
+            onClick={() => setAutoRun((prev) => !prev)}
+          >
+            {en ? (autoRun ? 'Auto' : 'Manual') : autoRun ? '自动运行' : '手动运行'}
+          </button>
+          <button
+            type="button"
+            className="ds-pg-btn"
+            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          >
+            {theme === 'dark' ? (en ? 'Light' : '亮色') : (en ? 'Dark' : '暗色')}
+          </button>
+          <button
+            type="button"
+            className="ds-pg-btn"
+            onClick={() => setDir((prev) => (prev === 'rtl' ? 'ltr' : 'rtl'))}
+          >
+            {dir.toUpperCase()}
+          </button>
+          <button
+            type="button"
+            className={'ds-pg-btn' + (mobileViewport ? ' ds-pg-btn--active' : '')}
+            onClick={() => setMobileViewport((prev) => !prev)}
+          >
+            {mobileViewport ? (en ? 'Mobile 375px' : '手机 375px') : (en ? 'Desktop' : '桌面视口')}
+          </button>
+          <button type="button" className="ds-pg-btn" onClick={handleReset}>
+            {en ? 'Reset' : '重置'}
+          </button>
+          <button type="button" className="ds-pg-btn" onClick={() => void handleShare()}>
+            {en ? 'Share URL' : '复制复现链接'}
+          </button>
+          <button type="button" className="ds-pg-btn ds-pg-btn--primary" onClick={() => triggerRun(draft)}>
+            {en ? 'Run' : '运行'}
+          </button>
+          {shareHint && <span className="ds-pg-status" role="status">{shareHint}</span>}
+        </div>
+      </header>
+
+      {!isCdnMode && !trustedLocalShared && (
+        <div className="ds-pg-banner">
+          <span>
+            {en
+              ? 'This shared code targets local host mode. Review the code before running, or switch UI/React version to run inside an isolated CDN sandbox.'
+              : '该分享链接处于本地运行模式，请确认代码安全后再运行，或切换 UI / React 版本在隔离沙箱中运行。'}
+          </span>
+          <button type="button" className="ds-pg-btn ds-pg-btn--primary" onClick={() => triggerRun(draft)}>
+            {en ? 'Run code' : '确认运行'}
+          </button>
         </div>
       )}
-      {error && <pre role="alert">{error}</pre>}
-      {Demo && run && (
-        <RenderBoundary key={run.source}>
-          <div className="dsr-workspace-preview">{wrapDemo(<Demo />, locale)}</div>
-        </RenderBoundary>
-      )}
+
+      <div className="ds-pg-body">
+        <section className="ds-pg-pane ds-pg-pane--editor">
+          <div className="ds-pg-pane-bar">
+            <span className="ds-pg-tab">{fileName}</span>
+            <span>{compiling ? (en ? 'Compiling…' : '编译中…') : (en ? 'Ctrl/Cmd + Enter' : 'Ctrl/Cmd + Enter 立即运行')}</span>
+          </div>
+          <div className="ds-pg-code-wrap" dir="ltr">
+            <div ref={gutterRef} className="ds-pg-gutter" aria-hidden="true">
+              {Array.from({ length: lineCount }, (_, i) => (
+                <span key={i} className="ds-pg-gutter-line">{i + 1}</span>
+              ))}
+            </div>
+            <div className="ds-pg-editor-surface">
+              <pre ref={highlightRef} className="ds-pg-highlight" aria-hidden="true">
+                <code>{highlightedCode}</code>
+              </pre>
+              <textarea
+                id="dsr-edit"
+                className="ds-pg-textarea"
+                aria-label={fileName}
+                dir="ltr"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoComplete="off"
+                autoCorrect="off"
+                value={draft}
+                onScroll={handleEditorScroll}
+                onKeyDown={handleKeyDown}
+                onChange={(event) => handleDraftChange(event.target.value)}
+              />
+            </div>
+          </div>
+          {error && <pre className="ds-pg-error" role="alert">{error}</pre>}
+        </section>
+
+        <section className="ds-pg-pane">
+          <div className="ds-pg-pane-bar">
+            <span className="ds-pg-tab">{en ? 'Preview' : '实时预览'}</span>
+            <span className="ds-pg-env-pill" title={envBadge}>{envBadge}</span>
+          </div>
+          <div className={'ds-pg-preview-stage' + (mobileViewport ? ' ds-pg-preview-stage--mobile' : '')}>
+            {isCdnMode ? (
+              sandboxHtml && (
+                <iframe
+                  key={`${runSeq}-${uiVersion}-${frameworkVersion}-${tsVersion}-${theme}-${dir}`}
+                  className="ds-pg-frame"
+                  title={en ? 'Playground preview' : '在线预览沙箱'}
+                  sandbox="allow-scripts allow-modals allow-forms allow-popups"
+                  srcDoc={sandboxHtml}
+                />
+              )
+            ) : (
+              <div className="ds-pg-preview-host" dir={dir}>
+                {Demo && executedCode && (
+                  <RenderBoundary key={runSeq} onError={setError}>
+                    <div className="dsr-workspace-preview">{wrapDemo(<Demo />, locale)}</div>
+                  </RenderBoundary>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
     </div>
   )
 }

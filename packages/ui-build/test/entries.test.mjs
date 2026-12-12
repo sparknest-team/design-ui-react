@@ -7,7 +7,7 @@ test('emits independent root and component entries and rejects escaping director
 })
 
 test('creates nested public entries from relative directory segments', () => {
-  assert.equal(libraryEntries(['themes/maple-light'])['themes/maple-light/index'], 'src/themes/maple-light/index.ts')
+  assert.equal(libraryEntries(['themes/firefly-light'])['themes/firefly-light/index'], 'src/themes/firefly-light/index.ts')
   for (const path of ['/themes', 'themes/../dark', 'themes//dark', 'themes/']) {
     assert.throws(() => libraryEntries([path]), /directory/)
   }
