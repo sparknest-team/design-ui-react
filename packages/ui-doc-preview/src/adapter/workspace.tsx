@@ -622,7 +622,7 @@ function Editor({
                 if (!executedCode && draft) triggerRun(draft)
               }}
             >
-              <option value="local">{en ? `local (${sandboxConfig.currentVersion})` : `当前本地 (${sandboxConfig.currentVersion})`}</option>
+              <option value="local">{en ? `local · ${sandboxConfig.currentVersion}` : `本地 · ${sandboxConfig.currentVersion}`}</option>
               {uiVersions.map((v) => (
                 <option key={v} value={v}>
                   {v}
@@ -641,7 +641,7 @@ function Editor({
                 if (!executedCode && draft) triggerRun(draft)
               }}
             >
-              <option value="local">{en ? `local (${sandboxConfig.frameworkVersion})` : `当前本地 (${sandboxConfig.frameworkVersion})`}</option>
+              <option value="local">{en ? `local · ${sandboxConfig.frameworkVersion}` : `本地 · ${sandboxConfig.frameworkVersion}`}</option>
               {reactVersions.map((v) => (
                 <option key={v} value={v}>
                   {v}
@@ -707,9 +707,14 @@ function Editor({
           <button type="button" className="ds-pg-btn ds-pg-btn--primary" onClick={() => triggerRun(draft)}>
             {en ? 'Run' : '运行'}
           </button>
-          {shareHint && <span className="ds-pg-status" role="status">{shareHint}</span>}
         </div>
       </header>
+      {shareHint && (
+        <div className="ds-pg-toast" role="status">
+          <span className="ds-pg-toast-icon" aria-hidden="true">✓</span>
+          <span>{shareHint}</span>
+        </div>
+      )}
 
       {!isCdnMode && !trustedLocalShared && (
         <div className="ds-pg-banner">
