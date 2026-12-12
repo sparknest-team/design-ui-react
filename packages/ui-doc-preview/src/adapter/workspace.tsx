@@ -17,12 +17,18 @@ import {
 import {
   buildPlaygroundShareUrl,
   buildReactSandboxHtml,
+  clearPackageVersionCache,
   decodePlaygroundState,
+  DEFAULT_GLOBAL_ENDPOINTS,
+  detectPlaygroundNetwork,
   fetchNpmPackageVersions,
   PLAYGROUND_HASH_PREFIX,
+  probeLocalPackageServer,
   transpileTypeScript,
   type PlaygroundDirection,
   type PlaygroundLocale,
+  type PlaygroundNetworkEndpoints,
+  type PlaygroundNetworkMode,
   type PlaygroundSandboxConfig,
   type PlaygroundState,
   type PlaygroundThemeMode,
@@ -246,6 +252,7 @@ function Editor({
   wrapDemo,
 }: EditorProps) {
   const en = locale === 'en-US'
+  const [localPackageBaseUrl, setLocalPackageBaseUrl] = useState<string | undefined>(undefined)
   const sandboxConfig = useMemo<PlaygroundSandboxConfig>(
     () => ({
       framework: 'react',
@@ -254,8 +261,9 @@ function Editor({
       iconsPackage: playground?.iconsName,
       iconsVersion: playground?.iconsVersion ? normalizeVersion(playground.iconsVersion) : undefined,
       frameworkVersion: normalizeVersion(playground?.reactVersion, '19.2.0'),
+      localPackageBaseUrl,
     }),
-    [playground],
+    [playground, localPackageBaseUrl],
   )
 
   const initialCodeSync = hashState?.code ?? (typeof initial === 'string' ? initial : '')
@@ -272,6 +280,12 @@ function Editor({
   const [uiVersions, setUiVersions] = useState<string[]>([])
   const [reactVersions, setReactVersions] = useState<string[]>([])
   const [tsVersions, setTsVersions] = useState<string[]>([])
+  const [networkMode, setNetworkMode] = useState<PlaygroundNetworkMode>('auto')
+  const [networkEndpoints, setNetworkEndpoints] = useState<PlaygroundNetworkEndpoints>(DEFAULT_GLOBAL_ENDPOINTS)
+  const [networkSeq, setNetworkSeq] = useState(0)
+  const [probedNetworkKey, setProbedNetworkKey] = useState('')
+  const currentNetworkKey = `${networkMode}:${networkSeq}`
+  const networkReady = probedNetworkKey === currentNetworkKey
   const [shareHint, setShareHint] = useState('')
   const [compiledKey, setCompiledKey] = useState('')
   const [error, setError] = useState('')
@@ -289,7 +303,7 @@ function Editor({
   const autoRunTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const isCdnMode = uiVersion !== 'local' || frameworkVersion !== 'local'
-  const compileTargetKey = `${runSeq}|${uiVersion}|${frameworkVersion}|${tsVersion}|${theme}|${dir}|${locale}`
+  const compileTargetKey = `${runSeq}|${uiVersion}|${frameworkVersion}|${tsVersion}|${theme}|${dir}|${locale}|${networkMode}|${networkEndpoints.region}|${networkEndpoints.cdnBase}`
   const compiling = Boolean(executedCode && (isCdnMode || trustedLocalShared) && compiledKey !== compileTargetKey)
 
   useEffect(() => {
@@ -334,36 +348,64 @@ function Editor({
     }
   }, [initial, hashState?.code])
 
-  // Fetch npm version lists in edit mode
   useEffect(() => {
     if (!edit) return
     let active = true
-    void Promise.all([
-      fetchNpmPackageVersions(sandboxConfig.packageName, {
-        limit: 30,
-        includePrerelease: true,
-        fallback: [sandboxConfig.currentVersion],
-      }),
-      fetchNpmPackageVersions('react', {
-        minMajor: 18,
-        limit: 35,
-        fallback: [sandboxConfig.frameworkVersion, '19.1.0', '18.3.1'],
-      }),
-      fetchNpmPackageVersions('typescript', {
-        minMajor: 5,
-        limit: 30,
-        fallback: ['5.8.3', '5.7.3', '5.6.3', '5.5.4', '5.4.5'],
-      }),
-    ]).then(([uiList, reactList, tsList]) => {
-      if (!active) return
-      setUiVersions(uiList)
-      setReactVersions(reactList)
-      setTsVersions(tsList)
+    void probeLocalPackageServer().then((url) => {
+      if (active && url) setLocalPackageBaseUrl(url)
     })
     return () => {
       active = false
     }
-  }, [edit, sandboxConfig])
+  }, [edit])
+
+  // Detect network connectivity (prefer global, auto-fallback to CN mirrors) and fetch npm version lists in edit mode
+  useEffect(() => {
+    if (!edit) return
+    let active = true
+    const force = networkSeq > 0
+    void detectPlaygroundNetwork({
+      mode: networkMode,
+      force,
+      custom: sandboxConfig.network,
+    }).then((endpoints) => {
+      if (!active) return
+      setNetworkEndpoints(endpoints)
+      setProbedNetworkKey(currentNetworkKey)
+      if (force) clearPackageVersionCache()
+      return Promise.all([
+        fetchNpmPackageVersions(sandboxConfig.packageName, {
+          limit: 30,
+          includePrerelease: true,
+          fallback: [sandboxConfig.currentVersion],
+          networkMode,
+          endpoints,
+        }),
+        fetchNpmPackageVersions('react', {
+          minMajor: 18,
+          limit: 35,
+          fallback: [sandboxConfig.frameworkVersion, '19.1.0', '18.3.1'],
+          networkMode,
+          endpoints,
+        }),
+        fetchNpmPackageVersions('typescript', {
+          minMajor: 5,
+          limit: 30,
+          fallback: ['5.8.3', '5.7.3', '5.6.3', '5.5.4', '5.4.5'],
+          networkMode,
+          endpoints,
+        }),
+      ]).then(([uiList, reactList, tsList]) => {
+        if (!active) return
+        setUiVersions(uiList)
+        setReactVersions(reactList)
+        setTsVersions(tsList)
+      })
+    })
+    return () => {
+      active = false
+    }
+  }, [edit, sandboxConfig, networkMode, networkSeq, currentNetworkKey])
 
   // Listen for runtime errors reported by isolated sandbox iframe
   useEffect(() => {
@@ -373,6 +415,7 @@ function Editor({
       if (!data || typeof data !== 'object') return
       if (data.type === 'ds-playground-error' && typeof data.message === 'string') {
         setError(data.message)
+        setCompiledKey(compileTargetKey)
       } else if (data.type === 'ds-playground-ready') {
         setCompiledKey(compileTargetKey)
       }
@@ -429,6 +472,24 @@ function Editor({
 
     async function compileAndRun() {
       try {
+        let resolvedLocalBase = localPackageBaseUrl
+        if (isCdnMode && uiVersion === 'local' && !resolvedLocalBase) {
+          resolvedLocalBase = await probeLocalPackageServer()
+          if (current && resolvedLocalBase) setLocalPackageBaseUrl(resolvedLocalBase)
+        }
+        const effectiveConfig = resolvedLocalBase
+          ? { ...sandboxConfig, localPackageBaseUrl: resolvedLocalBase }
+          : sandboxConfig
+        const endpoints =
+          isCdnMode || tsVersion !== 'auto'
+            ? networkReady
+              ? networkEndpoints
+              : await detectPlaygroundNetwork({
+                  mode: networkMode,
+                  custom: effectiveConfig.network,
+                })
+            : networkEndpoints
+        if (!current) return
         if (isCdnMode) {
           let compiledCode: string
           let diagnostics: string[] = []
@@ -438,6 +499,7 @@ function Editor({
               jsx: 'react',
               moduleFormat: 'esm',
               fileName: 'App.tsx',
+              endpoints,
             })
             compiledCode = res.code
             diagnostics = res.diagnostics
@@ -451,7 +513,7 @@ function Editor({
           }
           if (!current) return
           const html = buildReactSandboxHtml({
-            config: sandboxConfig,
+            config: effectiveConfig,
             state: {
               code: executedCode,
               uiVersion,
@@ -462,6 +524,7 @@ function Editor({
               locale,
             },
             compiledCode,
+            endpoints,
           })
           setDemo(undefined)
           setSandboxHtml(html)
@@ -479,6 +542,7 @@ function Editor({
             jsx: 'react',
             moduleFormat: 'cjs',
             fileName: 'App.tsx',
+            endpoints,
           })
           code = res.code
           diagnostics = res.diagnostics
@@ -524,7 +588,7 @@ function Editor({
     return () => {
       current = false
     }
-  }, [compileTargetKey, executedCode, isCdnMode, trustedLocalShared, uiVersion, frameworkVersion, tsVersion, theme, dir, locale, sandboxConfig, loadModules, en])
+  }, [compileTargetKey, executedCode, isCdnMode, trustedLocalShared, uiVersion, frameworkVersion, tsVersion, theme, dir, locale, sandboxConfig, loadModules, en, networkMode, networkEndpoints, networkReady, localPackageBaseUrl])
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if ((event.metaKey || event.ctrlKey) && (event.key === 'Enter' || event.key.toLowerCase() === 's')) {
@@ -601,7 +665,18 @@ function Editor({
 
   const fileName = path?.split('/').pop() ?? 'App.tsx'
   const brandTitle = sandboxConfig.packageName.includes('maple') ? 'Maple React Playground' : 'Cedar React Playground'
-  const envBadge = `${sandboxConfig.packageName}@${uiVersion === 'local' ? 'local' : uiVersion} · react@${frameworkVersion === 'local' ? 'local' : frameworkVersion} · ts@${tsVersion}`
+  const networkSummary = !networkReady
+    ? en
+      ? 'probing…'
+      : '探测中…'
+    : networkEndpoints.region === 'global'
+      ? en
+        ? 'global'
+        : '外网'
+      : en
+        ? 'cn mirror'
+        : '国内镜像'
+  const envBadge = `${sandboxConfig.packageName}@${uiVersion === 'local' ? 'local' : uiVersion} · react@${frameworkVersion === 'local' ? 'local' : frameworkVersion} · ts@${tsVersion} · ${networkEndpoints.region}`
 
   return (
     <div className="ds-pg" lang={locale}>
@@ -666,6 +741,23 @@ function Editor({
                   {v}
                 </option>
               ))}
+            </select>
+          </label>
+          <label className="ds-pg-field">
+            <span>{en ? 'CDN' : '源'}</span>
+            <select
+              className="ds-pg-select"
+              aria-label={en ? 'CDN source' : 'CDN 镜像源'}
+              title={`${networkEndpoints.registryBase} | ${networkEndpoints.cdnBase} | ${networkEndpoints.esmBase}`}
+              value={networkMode}
+              onChange={(e) => {
+                setNetworkMode(e.target.value as PlaygroundNetworkMode)
+                setNetworkSeq((n) => n + 1)
+              }}
+            >
+              <option value="auto">{en ? `Auto (${networkSummary})` : `自动 (${networkSummary})`}</option>
+              <option value="global">{en ? 'Global (esm.sh)' : '外网 (esm.sh)'}</option>
+              <option value="cn">{en ? 'CN Mirror' : '国内镜像'}</option>
             </select>
           </label>
         </div>
@@ -773,7 +865,7 @@ function Editor({
             {isCdnMode ? (
               sandboxHtml && (
                 <iframe
-                  key={`${runSeq}-${uiVersion}-${frameworkVersion}-${tsVersion}-${theme}-${dir}`}
+                  key={`${runSeq}-${uiVersion}-${frameworkVersion}-${tsVersion}-${theme}-${dir}-${networkEndpoints.region}-${networkEndpoints.cdnBase}`}
                   className="ds-pg-frame"
                   title={en ? 'Playground preview' : '在线预览沙箱'}
                   sandbox="allow-scripts allow-modals allow-forms allow-popups"
