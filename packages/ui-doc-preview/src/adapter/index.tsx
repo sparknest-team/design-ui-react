@@ -1,9 +1,29 @@
 import { Prism } from 'prism-react-renderer'
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { openPlayground } from './playground-react'
-import { DemoDevMode, DemoPlayground, useDemoCopySource, useDemoLinks } from './workspace'
+import { DemoDevMode, useDemoCopySource, useDemoLinks } from './workspace'
 
 export { DemoWorkspace, type DemoFileEntry } from './workspace'
+export {
+  buildImportMap,
+  buildPlaygroundShareUrl,
+  buildReactSandboxHtml,
+  compareSemverDesc,
+  decodePlaygroundState,
+  encodePlaygroundState,
+  extractBareSpecifiers,
+  fetchNpmPackageVersions,
+  filterPackageVersions,
+  PLAYGROUND_HASH_PREFIX,
+  transpileTypeScript,
+} from '../core/sandbox'
+export type {
+  PlaygroundDirection,
+  PlaygroundFramework,
+  PlaygroundLocale,
+  PlaygroundSandboxConfig,
+  PlaygroundState,
+  PlaygroundThemeMode,
+} from '../core/sandbox'
 
 type DemoLocale = 'zh-CN' | 'en-US'
 const useSourceLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect
@@ -85,7 +105,6 @@ export function DemoSource({
   const manual = useRef<HTMLTextAreaElement>(null)
   const id = useId()
   const devMode = useContext(DemoDevMode)
-  const playground = useContext(DemoPlayground)
   const sourceKey = sourcePath ?? ''
   const resolvedSource = source ?? (loadedKey === sourceKey ? loadedSource : undefined)
   const links = useDemoLinks(resolvedSource, locale, sourcePath)
@@ -198,19 +217,6 @@ export function DemoSource({
               <a className="dsr-action dsr-edit" href={links.edit} target="_blank" rel="noopener">
                 {en ? 'Edit online' : '在线编辑'}
               </a>
-              {playground && (
-                <button
-                  className="dsr-action dsr-edit"
-                  type="button"
-                  onClick={() => {
-                    void resolveClipboardText().then((code) => {
-                      openPlayground([{ projectPath: 'src/Demo.tsx', sourceCode: code }], playground, en)
-                    })
-                  }}
-                >
-                  StackBlitz
-                </button>
-              )}
               <a className="dsr-action" href={links.preview} target="_blank" rel="noopener" aria-label={preview} title={preview}>
                 <Icon name="preview" />
               </a>
