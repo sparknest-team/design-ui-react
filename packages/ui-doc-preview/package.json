@@ -1,6 +1,6 @@
 {
   "name": "@sparknest/ui-doc-preview-react",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "React documentation example preview",
   "repository": {
     "type": "git",
