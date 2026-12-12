@@ -1,5 +1,11 @@
 # @sparknest/ui-doc-preview-react
 
+## 0.4.0
+
+### Minor Changes
+
+- [#13](https://github.com/sparknest-team/design-ui-react/pull/13) [`2ae7bc8`](https://github.com/sparknest-team/design-ui-react/commit/2ae7bc8741a41939786f628ee040a992c8334d8a) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Upgrade React `DemoWorkspace` to the unified lightweight playground with UI/React/TypeScript version matrix, Prism syntax-highlighted editor with line numbers, debounced auto-run, native `importmap` + isolated `srcdoc` iframe sandbox, and shareable URL hash state.
+
 ## 0.3.2
 
 ### Patch Changes
