@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -91,7 +91,7 @@ test('localizedDocsPages verifies component examples and emits localized static 
     assert.match(enButton, /<html lang="en-US">/)
     assert.match(enButton, /<title>Button \| Test React Docs<\/title>/)
     assert.match(enButton, /<meta name="description"/)
-    assert.match(enButton, /<div id="root"><main id="main-content" class="ds-main ds-ssr-content"><article class="ds-md-doc"><h1>Button<\/h1>/)
+    assert.match(enButton, /<div id="root"><main id="main-content" class="ds-main ds-ssr-content"><article class="ds-md-doc"><h1 class="ds-md-heading ds-md-h1">Button<\/h1>/)
     assert.match(enButton, /src="\.\.\/\.\.\/\.\.\/assets\/app\.js"/)
 
     const zhGuide = emitted.get('zh-CN/guide/quick-start/index.html')
@@ -136,4 +136,13 @@ test('DemoWorkspace supports lazy file loaders and still renders edit/preview li
   assert.match(html, /Edit online/)
   assert.match(html, /Basic\.en-US\.tsx/)
   assert.match(html, /aria-expanded="false"/)
+})
+
+test('shared docs CSS uses explicit ds-md-* classes instead of bare tag selectors', async () => {
+  const css = await readFile(new URL('../src/core/style.css', import.meta.url), 'utf8')
+  for (const selector of ['.ds-md-heading', '.ds-md-h1', '.ds-md-h2', '.ds-md-h3', '.ds-md-h4', '.ds-md-table', '.ds-md-code', '.ds-md-pre', '.ds-md-link']) {
+    assert.ok(css.includes(selector), `missing ${selector}`)
+  }
+  assert.doesNotMatch(css, /\.ds-md-doc\s+h[1-6]\b/)
+  assert.doesNotMatch(css, /\.ds-md-doc\s+:not\(pre\)\s*>\s*code\b/)
 })

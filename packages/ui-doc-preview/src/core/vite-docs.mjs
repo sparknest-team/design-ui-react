@@ -184,7 +184,7 @@ export function renderStaticPageHtml(route, { siteTitle = '' } = {}) {
   const headingList = Array.isArray(route.headings) && route.headings.length
     ? `<ul>${route.headings.map((h) => `<li>${escapeHtmlAttr(h)}</li>`).join('')}</ul>`
     : ''
-  const body = `<main id="main-content" class="ds-main ds-ssr-content"><article class="ds-md-doc"><h1>${escapeHtmlAttr(pageTitle)}</h1>${description ? `<p>${escapeHtmlAttr(description)}</p>` : ''}${headingList}</article></main>`
+  const body = `<main id="main-content" class="ds-main ds-ssr-content"><article class="ds-md-doc"><h1 class="ds-md-heading ds-md-h1">${escapeHtmlAttr(pageTitle)}</h1>${description ? `<p>${escapeHtmlAttr(description)}</p>` : ''}${headingList}</article></main>`
   return { title, description, body }
 }
 
