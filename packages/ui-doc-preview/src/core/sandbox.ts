@@ -310,7 +310,7 @@ export function detectPlaygroundNetwork(options: DetectNetworkOptions = {}): Pro
   const probe = options.probe ?? defaultProbeUrl
   const pending = (async (): Promise<PlaygroundNetworkEndpoints> => {
     const [registryOk, cdnOk, esmOk] = await Promise.all([
-      probe(`${overrides.globalRegistryBase}/-/ping`, timeoutMs),
+      probe(`${overrides.globalRegistryBase}/ms/latest`, timeoutMs),
       probe(`${overrides.globalCdnBase}/ms@2.1.3/package.json`, timeoutMs),
       probe(`${overrides.globalEsmBase}/ms@2.1.3`, timeoutMs),
     ])
@@ -515,8 +515,28 @@ function buildRegistryCandidateOrder(options: VersionFilterOptions): string[] {
 
 let localPackageServerPromise: Promise<string | undefined> | undefined
 
+export function isLocalPlaygroundOrigin(hostname?: string): boolean {
+  const raw =
+    hostname ??
+    (typeof window !== 'undefined' && window.location ? window.location.hostname : '')
+  const host = raw.trim().toLowerCase()
+  if (!host) return false
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host === '[::1]' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.localhost')
+  )
+}
+
 export function probeLocalPackageServer(basePath?: string): Promise<string | undefined> {
   if (typeof window === 'undefined' || !window.location?.origin) {
+    return Promise.resolve(undefined)
+  }
+  if (!isLocalPlaygroundOrigin() && !window.location.port) {
     return Promise.resolve(undefined)
   }
   if (localPackageServerPromise) return localPackageServerPromise
@@ -688,7 +708,7 @@ export function buildImportMap(
       imports['react-dom'] = `${esmBase}/react-dom@${fw}/+esm`
       imports['react-dom/client'] = `${esmBase}/react-dom@${fw}/client/+esm`
     } else {
-      imports.vue = `${cdnBase}/vue@${fw}/dist/vue.esm-browser.prod.js`
+      imports.vue = `${esmBase}/vue@${fw}/+esm`
     }
   } else if (config.framework === 'react') {
     imports.react = `${esmBase}/react@${fw}`
