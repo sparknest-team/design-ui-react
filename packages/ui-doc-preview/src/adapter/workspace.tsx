@@ -22,6 +22,8 @@ import {
   DEFAULT_GLOBAL_ENDPOINTS,
   detectPlaygroundNetwork,
   fetchNpmPackageVersions,
+  filterPackageVersions,
+  isLocalPlaygroundOrigin,
   PLAYGROUND_HASH_PREFIX,
   probeLocalPackageServer,
   transpileTypeScript,
@@ -229,6 +231,171 @@ function renderPrismToken(token: Prism.TokenStream, index = 0): ReactNode {
   )
 }
 
+interface PlaygroundSelectOption {
+  value: string
+  label: string
+}
+
+function PlaygroundSelect({
+  value,
+  label,
+  ariaLabel,
+  title,
+  options,
+  onChange,
+}: {
+  value: string
+  label: string
+  ariaLabel: string
+  title?: string
+  options: PlaygroundSelectOption[]
+  onChange: (next: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [focusedIndex, setFocusedIndex] = useState(-1)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  const selectedIndex = useMemo(() => options.findIndex((item) => item.value === value), [options, value])
+  const selectedLabel = selectedIndex >= 0 ? options[selectedIndex].label : value
+
+  const openMenu = useCallback(() => {
+    if (!options.length) return
+    setOpen(true)
+    setFocusedIndex(selectedIndex >= 0 ? selectedIndex : 0)
+  }, [options.length, selectedIndex])
+
+  const closeMenu = useCallback(() => {
+    setOpen(false)
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    const selectedEl = menuRef.current?.querySelector<HTMLElement>('.ds-pg-dropdown-option--selected')
+    selectedEl?.scrollIntoView?.({ block: 'nearest' })
+    function onPointerDown(event: Event) {
+      const target = event.target as Node | null
+      if (target && rootRef.current?.contains(target)) return
+      setOpen(false)
+    }
+    function onBlur() {
+      setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [open])
+
+  function selectValue(next: string) {
+    if (next !== value) onChange(next)
+    closeMenu()
+    triggerRef.current?.focus()
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const len = options.length
+    if (!len) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      if (!open) {
+        openMenu()
+        return
+      }
+      const base = focusedIndex >= 0 ? focusedIndex : Math.max(0, selectedIndex)
+      const next = (base + delta + len) % len
+      setFocusedIndex(next)
+      requestAnimationFrame(() => {
+        const items = menuRef.current?.querySelectorAll<HTMLElement>('.ds-pg-dropdown-option')
+        items?.[next]?.scrollIntoView?.({ block: 'nearest' })
+      })
+    } else if (event.key === 'Home' && open) {
+      event.preventDefault()
+      setFocusedIndex(0)
+    } else if (event.key === 'End' && open) {
+      event.preventDefault()
+      setFocusedIndex(len - 1)
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      if (!open) {
+        openMenu()
+      } else if (focusedIndex >= 0 && options[focusedIndex]) {
+        selectValue(options[focusedIndex].value)
+      }
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      event.stopPropagation()
+      closeMenu()
+      triggerRef.current?.focus()
+    } else if (event.key === 'Tab' && open) {
+      closeMenu()
+    }
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      className={'ds-pg-dropdown' + (open ? ' ds-pg-dropdown--open' : '')}
+      onKeyDown={handleKeyDown}
+    >
+      <button
+        ref={triggerRef}
+        type="button"
+        className="ds-pg-dropdown-trigger"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        title={title}
+        onClick={() => (open ? closeMenu() : openMenu())}
+      >
+        <span className="ds-pg-dropdown-label">{label}</span>
+        <span className="ds-pg-dropdown-value">{selectedLabel}</span>
+        <svg className="ds-pg-dropdown-caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M2.1 3.4h5.8L5 7z" fill="currentColor" />
+        </svg>
+      </button>
+      {open && (
+        <div ref={menuRef} className="ds-pg-dropdown-menu" role="listbox" aria-label={ariaLabel}>
+          {options.map((opt, idx) => {
+            const selected = opt.value === value
+            const focused = idx === focusedIndex
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={
+                  'ds-pg-dropdown-option' +
+                  (selected ? ' ds-pg-dropdown-option--selected' : '') +
+                  (focused ? ' ds-pg-dropdown-option--focused' : '')
+                }
+                onMouseEnter={() => setFocusedIndex(idx)}
+                onClick={() => selectValue(opt.value)}
+              >
+                <span className="ds-pg-dropdown-option-text">{opt.label}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function resolveInitialPlaygroundVersion(
+  fromHash: string | undefined,
+  allowLocalMode: boolean,
+  fallbackVersion: string,
+): string {
+  if (fromHash && (fromHash !== 'local' || allowLocalMode)) return fromHash
+  return allowLocalMode ? 'local' : fallbackVersion
+}
+
 function readHostTheme(): PlaygroundThemeMode {
   if (typeof document === 'undefined') return 'light'
   const root = document.documentElement
@@ -266,19 +433,32 @@ function Editor({
     [playground, localPackageBaseUrl],
   )
 
+  const allowLocal = useMemo(() => isLocalPlaygroundOrigin() || Boolean(localPackageBaseUrl), [localPackageBaseUrl])
   const initialCodeSync = hashState?.code ?? (typeof initial === 'string' ? initial : '')
   const [originalSource, setOriginalSource] = useState(typeof initial === 'string' ? initial : '')
   const [draft, setDraft] = useState(initialCodeSync)
-  const [uiVersion, setUiVersion] = useState(hashState?.uiVersion ?? 'local')
-  const [frameworkVersion, setFrameworkVersion] = useState(hashState?.frameworkVersion ?? 'local')
+  const [uiVersion, setUiVersion] = useState(() =>
+    resolveInitialPlaygroundVersion(hashState?.uiVersion, isLocalPlaygroundOrigin(), sandboxConfig.currentVersion),
+  )
+  const [frameworkVersion, setFrameworkVersion] = useState(() =>
+    resolveInitialPlaygroundVersion(
+      hashState?.frameworkVersion,
+      isLocalPlaygroundOrigin(),
+      sandboxConfig.frameworkVersion,
+    ),
+  )
   const [tsVersion, setTsVersion] = useState(hashState?.tsVersion ?? 'auto')
   const [theme, setTheme] = useState<PlaygroundThemeMode>(() => hashState?.theme ?? readHostTheme())
   const [dir, setDir] = useState<PlaygroundDirection>(initialDir)
   const [mobileViewport, setMobileViewport] = useState(
     () => defaultMobileViewport || sandboxConfig.packageName.includes('maple'),
   )
-  const [uiVersions, setUiVersions] = useState<string[]>([])
-  const [reactVersions, setReactVersions] = useState<string[]>([])
+  const [uiVersions, setUiVersions] = useState<string[]>(() =>
+    Array.from(new Set([sandboxConfig.currentVersion, ...(uiVersion !== 'local' ? [uiVersion] : [])])),
+  )
+  const [reactVersions, setReactVersions] = useState<string[]>(() =>
+    Array.from(new Set([sandboxConfig.frameworkVersion, ...(frameworkVersion !== 'local' ? [frameworkVersion] : [])])),
+  )
   const [tsVersions, setTsVersions] = useState<string[]>([])
   const [networkMode, setNetworkMode] = useState<PlaygroundNetworkMode>('auto')
   const [networkEndpoints, setNetworkEndpoints] = useState<PlaygroundNetworkEndpoints>(DEFAULT_GLOBAL_ENDPOINTS)
@@ -397,8 +577,18 @@ function Editor({
         }),
       ]).then(([uiList, reactList, tsList]) => {
         if (!active) return
-        setUiVersions(uiList)
-        setReactVersions(reactList)
+        setUiVersions(
+          filterPackageVersions([sandboxConfig.currentVersion, ...uiList], {
+            limit: 30,
+            includePrerelease: true,
+          }),
+        )
+        setReactVersions(
+          filterPackageVersions([sandboxConfig.frameworkVersion, ...reactList], {
+            minMajor: 18,
+            limit: 35,
+          }),
+        )
         setTsVersions(tsList)
       })
     })
@@ -638,8 +828,8 @@ function Editor({
   function handleReset() {
     const base = originalSource || defaultStarterCode(playground)
     setDraft(base)
-    setUiVersion('local')
-    setFrameworkVersion('local')
+    setUiVersion(allowLocal ? 'local' : sandboxConfig.currentVersion)
+    setFrameworkVersion(allowLocal ? 'local' : sandboxConfig.frameworkVersion)
     setTsVersion('auto')
     setError('')
     const url = new URL(window.location.href)
@@ -686,80 +876,76 @@ function Editor({
             <span className="ds-pg-brand-dot" aria-hidden="true" />
             <span>{brandTitle}</span>
           </span>
-          <label className="ds-pg-field">
-            <span>UI</span>
-            <select
-              className="ds-pg-select"
-              aria-label={en ? 'UI library version' : '组件库版本'}
-              value={uiVersion}
-              onChange={(e) => {
-                setUiVersion(e.target.value)
-                if (!executedCode && draft) triggerRun(draft)
-              }}
-            >
-              <option value="local">{en ? `local · ${sandboxConfig.currentVersion}` : `本地 · ${sandboxConfig.currentVersion}`}</option>
-              {uiVersions.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="ds-pg-field">
-            <span>React</span>
-            <select
-              className="ds-pg-select"
-              aria-label={en ? 'React version' : 'React 版本'}
-              value={frameworkVersion}
-              onChange={(e) => {
-                setFrameworkVersion(e.target.value)
-                if (!executedCode && draft) triggerRun(draft)
-              }}
-            >
-              <option value="local">{en ? `local · ${sandboxConfig.frameworkVersion}` : `本地 · ${sandboxConfig.frameworkVersion}`}</option>
-              {reactVersions.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="ds-pg-field">
-            <span>TS</span>
-            <select
-              className="ds-pg-select"
-              aria-label={en ? 'TypeScript version' : 'TypeScript 版本'}
-              value={tsVersion}
-              onChange={(e) => {
-                setTsVersion(e.target.value)
-                if (!executedCode && draft) triggerRun(draft)
-              }}
-            >
-              <option value="auto">{en ? 'fast (sucrase)' : '极速 (sucrase)'}</option>
-              {tsVersions.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="ds-pg-field">
-            <span>{en ? 'CDN' : '源'}</span>
-            <select
-              className="ds-pg-select"
-              aria-label={en ? 'CDN source' : 'CDN 镜像源'}
-              title={`${networkEndpoints.registryBase} | ${networkEndpoints.cdnBase} | ${networkEndpoints.esmBase}`}
-              value={networkMode}
-              onChange={(e) => {
-                setNetworkMode(e.target.value as PlaygroundNetworkMode)
-                setNetworkSeq((n) => n + 1)
-              }}
-            >
-              <option value="auto">{en ? `Auto (${networkSummary})` : `自动 (${networkSummary})`}</option>
-              <option value="global">{en ? 'Global (esm.sh)' : '外网 (esm.sh)'}</option>
-              <option value="cn">{en ? 'CN Mirror' : '国内镜像'}</option>
-            </select>
-          </label>
+          <PlaygroundSelect
+            label="UI"
+            ariaLabel={en ? 'UI library version' : '组件库版本'}
+            value={uiVersion}
+            options={[
+              ...(allowLocal
+                ? [
+                    {
+                      value: 'local',
+                      label: en ? `local · ${sandboxConfig.currentVersion}` : `本地 · ${sandboxConfig.currentVersion}`,
+                    },
+                  ]
+                : []),
+              ...uiVersions.map((v) => ({ value: v, label: `v${v}` })),
+            ]}
+            onChange={(next) => {
+              setUiVersion(next)
+              if (!executedCode && draft) triggerRun(draft)
+            }}
+          />
+          <PlaygroundSelect
+            label="React"
+            ariaLabel={en ? 'React version' : 'React 版本'}
+            value={frameworkVersion}
+            options={[
+              ...(allowLocal
+                ? [
+                    {
+                      value: 'local',
+                      label: en
+                        ? `local · ${sandboxConfig.frameworkVersion}`
+                        : `本地 · ${sandboxConfig.frameworkVersion}`,
+                    },
+                  ]
+                : []),
+              ...reactVersions.map((v) => ({ value: v, label: `v${v}` })),
+            ]}
+            onChange={(next) => {
+              setFrameworkVersion(next)
+              if (!executedCode && draft) triggerRun(draft)
+            }}
+          />
+          <PlaygroundSelect
+            label="TS"
+            ariaLabel={en ? 'TypeScript version' : 'TypeScript 版本'}
+            value={tsVersion}
+            options={[
+              { value: 'auto', label: en ? 'fast (sucrase)' : '极速 (sucrase)' },
+              ...tsVersions.map((v) => ({ value: v, label: `v${v}` })),
+            ]}
+            onChange={(next) => {
+              setTsVersion(next)
+              if (!executedCode && draft) triggerRun(draft)
+            }}
+          />
+          <PlaygroundSelect
+            label={en ? 'CDN' : '源'}
+            ariaLabel={en ? 'CDN source' : 'CDN 镜像源'}
+            title={`${networkEndpoints.registryBase} | ${networkEndpoints.cdnBase} | ${networkEndpoints.esmBase}`}
+            value={networkMode}
+            options={[
+              { value: 'auto', label: en ? `Auto (${networkSummary})` : `自动 (${networkSummary})` },
+              { value: 'global', label: en ? 'Global (esm.sh)' : '外网 (esm.sh)' },
+              { value: 'cn', label: en ? 'CN Mirror' : '国内镜像' },
+            ]}
+            onChange={(next) => {
+              setNetworkMode(next as PlaygroundNetworkMode)
+              setNetworkSeq((n) => n + 1)
+            }}
+          />
         </div>
         <div className="ds-pg-group">
           <button
