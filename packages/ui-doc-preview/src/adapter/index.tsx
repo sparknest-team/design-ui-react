@@ -20,6 +20,7 @@ export {
   extractBareSpecifiers,
   fetchNpmPackageVersions,
   filterPackageVersions,
+  isLocalPlaygroundOrigin,
   PLAYGROUND_HASH_PREFIX,
   transpileTypeScript,
 } from '../core/sandbox'

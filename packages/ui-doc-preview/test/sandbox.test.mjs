@@ -14,6 +14,7 @@ import {
   extractBareSpecifiers,
   fetchNpmPackageVersions,
   filterPackageVersions,
+  isLocalPlaygroundOrigin,
   PLAYGROUND_HASH_PREFIX,
 } from '../dist/index.js'
 
@@ -111,10 +112,16 @@ import { Button } from "@maple-design/ui-react";`
 
 test('prefers global endpoints when reachable and falls back to CN mirrors per channel', async () => {
   clearPlaygroundNetworkCache()
+  const probedUrls = []
   const globalResult = await detectPlaygroundNetwork({
     mode: 'auto',
-    probe: async () => true,
+    probe: async (url) => {
+      probedUrls.push(url)
+      return true
+    },
   })
+  assert.equal(probedUrls.includes('https://registry.npmjs.org/ms/latest'), true)
+  assert.equal(probedUrls.includes('https://registry.npmjs.org/-/ping'), false)
   assert.equal(globalResult.region, 'global')
   assert.equal(globalResult.registryBase, 'https://registry.npmjs.org')
   assert.equal(globalResult.cdnBase, 'https://cdn.jsdelivr.net/npm')
@@ -181,4 +188,13 @@ test('falls back to npmmirror when primary npm registry fails', async () => {
     globalThis.fetch = origFetch
     clearPackageVersionCache()
   }
+})
+
+test('distinguishes local development origins from deployed production hostnames', () => {
+  assert.equal(isLocalPlaygroundOrigin('localhost'), true)
+  assert.equal(isLocalPlaygroundOrigin('127.0.0.1'), true)
+  assert.equal(isLocalPlaygroundOrigin('[::1]'), true)
+  assert.equal(isLocalPlaygroundOrigin('cedar.local'), true)
+  assert.equal(isLocalPlaygroundOrigin('www.cedar.show'), false)
+  assert.equal(isLocalPlaygroundOrigin('maple.show'), false)
 })
