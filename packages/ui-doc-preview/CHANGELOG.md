@@ -1,5 +1,11 @@
 # @sparknest/ui-doc-preview-react
 
+## 0.5.2
+
+### Patch Changes
+
+- Republish `@sparknest/ui-doc-preview-react` as `0.5.2` (npm registry returned 404 for the `0.5.1` tarball).
+
 ## 0.5.1
 
 ### Patch Changes
