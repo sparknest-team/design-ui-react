@@ -1,5 +1,13 @@
 # @sparknest/ui-doc-preview-react
 
+## 0.5.1
+
+### Patch Changes
+
+- [#21](https://github.com/sparknest-team/design-ui-react/pull/21) [`e71ffe2`](https://github.com/sparknest-team/design-ui-react/commit/e71ffe23ad9395b5bb9ac8139848a96312b9efd6) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Support `sidebar` and `extras` props on `DocsNavigation` with mobile drawer backdrop and updated search/navigation styles.
+
+- [#19](https://github.com/sparknest-team/design-ui-react/pull/19) [`223d3a1`](https://github.com/sparknest-team/design-ui-react/commit/223d3a1d1a46893c3ebdb55d24e0cdd41ac7f8ac) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Hide local version option on deployed production origins, avoid CORS probe failure on `registry.npmjs.org/-/ping`, and replace native `<select>` controls with a custom Naive-UI-style dropdown selector.
+
 ## 0.5.0
 
 ### Minor Changes
