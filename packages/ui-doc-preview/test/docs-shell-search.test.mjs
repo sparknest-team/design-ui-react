@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { DemoSource, DemoWorkspace, DocsSearch, DocsShell } from '../dist/index.js'
+import { DemoSource, DemoWorkspace, DocsNavigation, DocsSearch, DocsShell } from '../dist/index.js'
 import { localizedDocsPages } from '../vite.mjs'
 
 test('DocsShell renders accessible skip link and #main-content landmark', () => {
@@ -39,6 +39,8 @@ test('DocsSearch renders localized trigger button only when items or searchIndex
     }),
   )
   assert.match(zhHtml, /class="ds-search-trigger"/)
+  assert.match(zhHtml, /class="ds-search-trigger__icon"/)
+  assert.match(zhHtml, /class="ds-search-trigger__label"/)
   assert.match(zhHtml, /搜索/)
   assert.match(zhHtml, /⌘K/)
 
@@ -49,6 +51,23 @@ test('DocsSearch renders localized trigger button only when items or searchIndex
     }),
   )
   assert.match(enHtml, /Search/)
+
+  const navHtml = renderToStaticMarkup(
+    createElement(
+      DocsNavigation,
+      {
+        label: '主导航',
+        className: 'site-tabs',
+        sidebar: createElement('div', null, 'Drawer sidebar'),
+        extras: createElement('div', null, 'Drawer extras'),
+      },
+      createElement('a', { href: '/zh-CN/components/button/' }, '组件'),
+    ),
+  )
+  assert.match(navHtml, /class="dsr-navigation-toggle"/)
+  assert.match(navHtml, /class="dsr-navigation-drawer"/)
+  assert.doesNotMatch(navHtml, /Drawer sidebar/)
+  assert.doesNotMatch(navHtml, /Drawer extras/)
 })
 
 test('localizedDocsPages verifies component examples and emits localized static route HTML', async () => {
