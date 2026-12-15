@@ -108,13 +108,29 @@ export function DocsSearch({
         type="button"
         className={className ? `ds-search-trigger ${className}` : 'ds-search-trigger'}
         aria-label={label}
+        title={label}
         onClick={() => {
           setFailedUrl('')
           setOpen(true)
         }}
       >
-        <span>{label}</span>
-        <kbd>⌘K</kbd>
+        <svg
+          className="ds-search-trigger__icon"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <span className="ds-search-trigger__label">{label}</span>
+        <kbd className="ds-search-trigger__kbd">⌘K</kbd>
       </button>
       {open && (
         <div
