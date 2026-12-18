@@ -1,8 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
+import { fromSeed } from '../../../design-tokens/src/from-seed.mjs'
 
-export async function startDocsMcpServer({ sites, version, frameworkLabel = 'React', createCatalog }) {
+export async function startDocsMcpServer({ sites, version, frameworkLabel = 'Vue', createCatalog }) {
   const catalog = await createCatalog(sites)
   const server = new McpServer({ name: catalog.packageName, version })
   const scope = {
@@ -68,14 +69,17 @@ export async function startDocsMcpServer({ sites, version, frameworkLabel = 'Rea
     },
     async (input) => {
       const rows = await catalog.searchPractices(input.version, input.locale, input.query)
-      return result(rows.map(({ id, title }) => id + ' — ' + title).join('\n') || 'No matching business scenario.', input)
+      return result(
+        rows.map(({ id, title }) => id + ' — ' + title).join('\n') || 'No matching business scenario.',
+        input,
+      )
     },
   )
 
   server.registerTool(
     'get_practice',
     {
-      description: `Read the business scenario and its standalone source for the selected version and locale.`,
+      description: `Read the business scenario and its standalone ${frameworkLabel} example files for the selected version and locale.`,
       inputSchema: { ...scope, practice: z.string().min(1).describe('Scenario id from search_practices') },
     },
     async (input) => {
@@ -83,6 +87,34 @@ export async function startDocsMcpServer({ sites, version, frameworkLabel = 'Rea
       const response = result(page.markdown, input)
       for (const { source, content } of page.files) response.content.push(text(source), text(content))
       return response
+    },
+  )
+
+  server.registerTool(
+    'generate_theme_from_seed',
+    {
+      description:
+        'Generate a contrast-safe W3C DTCG / OKLCH StyleVars theme object from high-level brand & visual seeds (primary, accent, surface, content, mode, radius, borderWidth, shadow, backdropBlur, density).',
+      inputSchema: {
+        primary: z.string().optional().describe('Primary action CSS color (#hex, rgb(), or oklch())'),
+        accent: z.string().optional().describe('Selection/focus accent CSS color'),
+        surface: z.string().optional().describe('Page background CSS color'),
+        content: z.string().optional().describe('Primary ink CSS color'),
+        mode: z.enum(['light', 'dark']).optional(),
+        radius: z.enum(['none', 'sharp', 'sm', 'md', 'lg', 'xl', 'pill']).optional(),
+        borderWidth: z.string().optional(),
+        shadow: z.enum(['none', 'flat', 'crisp', 'soft', 'brutal']).optional(),
+        backdropBlur: z.enum(['none', 'sm', 'md', 'lg']).optional(),
+        density: z.enum(['compact', 'default', 'comfortable']).optional(),
+        fontFamily: z.string().optional(),
+        prefix: z.enum(['c', 'mp']).optional().describe('Token prefix: c for Cedar desktop, mp for Maple mobile'),
+      },
+    },
+    (input) => {
+      const inferredPrefix = input.prefix ?? (catalog.packageName.includes('maple') ? 'mp' : 'c')
+      const { prefix: _p, ...seed } = input
+      const styleVars = fromSeed(seed, { prefix: inferredPrefix })
+      return { content: [text(JSON.stringify(styleVars, null, 2))] }
     },
   )
 

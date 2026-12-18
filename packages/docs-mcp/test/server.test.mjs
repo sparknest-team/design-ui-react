@@ -41,8 +41,25 @@ test('queries independently configured versions and serves only the selected loc
     try {
       await client.connect(new StdioClientTransport({ command: process.execPath, args: [entry, first, current] }))
       const { tools } = await client.listTools()
-      assert.deepEqual(tools.map(tool => tool.name).sort(), ['get_component', 'get_demo', 'get_practice', 'list_versions', 'search_components', 'search_practices'])
+      assert.deepEqual(
+        tools.map((tool) => tool.name).sort(),
+        [
+          'generate_theme_from_seed',
+          'get_component',
+          'get_demo',
+          'get_practice',
+          'list_versions',
+          'search_components',
+          'search_practices',
+        ],
+      )
       const call = (name, args = {}) => client.callTool({ name, arguments: args })
+      const generatedTheme = JSON.parse(
+        (await call('generate_theme_from_seed', { primary: '#eaff68', accent: '#816ce0', radius: 'pill' })).content[0]
+          .text,
+      )
+      assert.equal(generatedTheme['--c-sys-color-action-primary'], '#eaff68')
+      assert.equal(generatedTheme['--c-sys-color-content-on-action'], '#1d2129')
       const versions = JSON.parse((await call('list_versions')).content[0].text)
       assert.deepEqual(versions, {
         package: name,

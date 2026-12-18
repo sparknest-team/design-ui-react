@@ -39,6 +39,8 @@ importers:
         specifier: 7.1.0-beta
         version: 7.1.0-beta
 
+  packages/design-tokens: {}
+
   packages/docs-mcp:
     dependencies:
       '@modelcontextprotocol/sdk':
