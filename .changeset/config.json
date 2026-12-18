@@ -3,6 +3,7 @@
   "commit": false,
   "fixed": [
     [
+      "@sparknest/design-tokens-react",
       "@sparknest/theme-contract-react",
       "@sparknest/ui-build-react",
       "@sparknest/ui-doc-preview-react",
