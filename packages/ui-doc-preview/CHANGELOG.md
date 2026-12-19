@@ -1,5 +1,9 @@
 # @sparknest/ui-doc-preview-react
 
+## 1.1.0
+
+No changes in this release.
+
 ## 0.5.2
 
 ### Patch Changes
