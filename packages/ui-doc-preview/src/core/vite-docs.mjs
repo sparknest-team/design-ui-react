@@ -435,6 +435,11 @@ export function localizedDocsPages({
               title: formatRouteTitle(guide.split('/').at(-1)),
             })
           }
+          routes.push({
+            path: language,
+            lang: language,
+            title: siteTitle || language,
+          })
         }
         emitLocalizedRouteHtml(this, entry.source, routes, { base, prerender, siteTitle, mountId })
       },
