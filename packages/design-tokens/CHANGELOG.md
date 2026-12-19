@@ -1,0 +1,9 @@
+# @sparknest/design-tokens-react
+
+## 1.1.0
+
+### Minor Changes
+
+- [#24](https://github.com/sparknest-team/design-ui-react/pull/24) [`1ea2d7d`](https://github.com/sparknest-team/design-ui-react/commit/1ea2d7d7a7096145bcc432306bd3bc9dd5d7d55f) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Add W3C DTCG 2025.10 design token source of truth, OKLCH `Themes.fromSeed()` auto-contrast engine, 104-component anatomical archetypes, and Theme Studio.
+
+- [#25](https://github.com/sparknest-team/design-ui-react/pull/25) [`bc5f07d`](https://github.com/sparknest-team/design-ui-react/commit/bc5f07d0cfe0fc5b958e3b6507e19efa3e7bcbce) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Enforce strict zero-abbreviation CSS variable naming across DTCG component tokens and internal registers (`-background-color`, `-border-radius`, `-padding-horizontal`/`-padding-vertical`, property-suffix ordering, full-word internal registers), merge duplicate cross-platform `menu`/`image` tokens, and add automated naming governance gates to `validator.mjs`.
