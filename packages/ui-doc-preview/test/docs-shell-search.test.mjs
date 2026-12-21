@@ -104,7 +104,9 @@ test('localizedDocsPages verifies component examples and emits localized static 
       bundle,
     )
 
-    assert.equal(emitted.size, 4)
+    assert.equal(emitted.size, 6)
+    assert.ok(emitted.get('zh-CN/index.html'))
+    assert.ok(emitted.get('en-US/index.html'))
     const enButton = emitted.get('en-US/components/button/index.html')
     assert.ok(enButton)
     assert.match(enButton, /<html lang="en-US">/)
