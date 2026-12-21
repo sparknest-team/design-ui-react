@@ -1,5 +1,11 @@
 # @sparknest/design-tokens-react
 
+## 1.1.2
+
+### Patch Changes
+
+- [#30](https://github.com/sparknest-team/design-ui-react/pull/30) [`82e06ae`](https://github.com/sparknest-team/design-ui-react/commit/82e06aee112a54ec3f7628e2dddf5df66a521701) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Normalize `bin` script path in package manifest.
+
 ## 1.1.1
 
 No changes in this release.
