@@ -18,7 +18,7 @@
     "./archetypes": "./schema/anatomy-archetypes.json"
   },
   "bin": {
-    "ui-design-tokens": "./bin/design-tokens.mjs"
+    "ui-design-tokens": "bin/design-tokens.mjs"
   },
   "files": [
     "bin",
