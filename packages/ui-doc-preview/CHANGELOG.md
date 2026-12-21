@@ -1,5 +1,11 @@
 # @sparknest/ui-doc-preview-react
 
+## 1.1.1
+
+### Patch Changes
+
+- [#28](https://github.com/sparknest-team/design-ui-react/pull/28) [`04e1a5a`](https://github.com/sparknest-team/design-ui-react/commit/04e1a5abce83f69d14bd42f528c64502923bc84d) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Emit localized root index.html entries for docs builds.
+
 ## 1.1.0
 
 No changes in this release.
