@@ -8,6 +8,8 @@ test('SSR preview renders the demo with a collapsed source panel', () => {
  assert.match(html,/<button>Submit<\/button>/)
  assert.ok(!html.includes("<pre"))
  assert.match(html,/aria-expanded="false"/)
+ assert.match(html,/class="dsr-actions"/)
+ assert.doesNotMatch(html,/dsr-actions--sticky/)
 })
 
 test('renders the localized disclosure and a non-submitting copy button only for source examples', () => {
@@ -24,6 +26,7 @@ test('renders the localized disclosure and a non-submitting copy button only for
 test('highlights TypeScript and JSX while preserving the original source text', () => {
   const source = 'type Label = string\nconst label: Label = "A & B"\n\nexport default () => <Tag>{label}</Tag>\n'
   const html = renderToStaticMarkup(createElement(DemoSource, { source }))
+  assert.match(html, /class="dsr-actions dsr-actions--sticky"/)
   const code = html.match(/<code>([\s\S]*?)<\/code>/)[1]
   assert.match(code, /dsr-token-keyword/)
   assert.match(code, /dsr-token-tag/)

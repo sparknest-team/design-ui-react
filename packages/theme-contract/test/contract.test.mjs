@@ -38,4 +38,9 @@ test('audits system tokens, unresolved references, internal overrides, and denie
   writeFileSync(join(root, 'button/style/index.less'), '.c-btn { background: var(--c-sys-color-surface-default); }\n')
   writeFileSync(join(root, 'themes/dark/index.ts'), "export default { '--c-internal-secret': '#000' };\n")
   assert.throws(() => auditThemeContract({ name: 'Internal override', source: root, prefix: 'c' }), /internal tokens/)
+
+  mkdirSync(join(root, '_components/field-presentation'), { recursive: true })
+  writeFileSync(join(root, '_components/field-presentation/token.less'), ':root {\n  --c-field-presentation-gap: 4px;\n}\n')
+  writeFileSync(join(root, 'themes/dark/index.ts'), "const set = (k, v) => void [k, v]; set('field-presentation-gap', '8px');\n")
+  assert.throws(() => auditThemeContract({ name: 'Private _components override', source: root, prefix: 'c' }), /internal tokens/)
 })
