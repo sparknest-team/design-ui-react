@@ -1,6 +1,6 @@
 {
   "name": "@sparknest/design-tokens-react",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "description": "W3C DTCG 2025.10 design token source, compiler, OKLCH seed engine, and Token Matrix Studio",
   "repository": {
     "type": "git",
