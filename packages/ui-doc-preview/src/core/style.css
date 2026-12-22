@@ -139,6 +139,7 @@
 
 /* Shared Docs Shell Primitives */
 .ds-shell {
+  --doc-source-sticky-top: var(--site-header-height, var(--site-nav-height, 60px));
   min-height: 100vh;
   background: var(--site-bg);
   color: var(--site-text);
@@ -302,7 +303,7 @@
 }
 
 /* Demo Preview & Source Panel */
-.dsr-demo { margin: 20px 0; overflow: hidden; border: 1px solid var(--site-line, #d9dce3); border-radius: 4px; }
+.dsr-demo { margin: 20px 0; overflow: clip; border: 1px solid var(--site-line, #d9dce3); border-radius: 4px; }
 .dsr-demo__header, .dsr-demo__content { padding: 16px 20px; }
 .dsr-demo__header h2 { margin: 0; font-size: 16px; }
 .dsr-demo__content { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -310,10 +311,20 @@
 .dsr-panel { min-width: 0; margin-block-start: 16px; }
 .dsr-actions, .dsr-action-group { display: flex; align-items: center; }
 .dsr-actions {
-  min-height: 40px;
+  box-sizing: border-box;
+  min-height: 41px;
   padding-inline: 5px;
   justify-content: space-between;
   border-block-start: 1px dashed var(--site-line, #c9cdd4);
+}
+.dsr-actions--sticky,
+.dsr-actions:has(+ .dsr-source-body:not([hidden])) {
+  position: sticky;
+  inset-block-start: max(0px, calc(var(--doc-source-sticky-top, var(--site-header-height, 0px)) - 1px));
+  z-index: 10;
+  min-height: 42px;
+  background: var(--site-bg, light-dark(#ffffff, #17171a));
+  border-block-end: 1px dashed var(--site-line, #c9cdd4);
 }
 .dsr-actions .dsr-action {
   box-sizing: border-box;
@@ -337,7 +348,8 @@
 .dsr-action svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .dsr-sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 .dsr-copy-help { padding: 4px 12px; font-size: 12px; color: var(--site-muted); }
-.dsr-source-body:not([hidden]) { border-block-start: 1px dashed var(--site-line, #c9cdd4); }
+.dsr-source-body:not([hidden]) { overflow-anchor: none; border-block-start: 1px dashed var(--site-line, #c9cdd4); }
+:is(.dsr-actions--sticky, .dsr-actions:has(+ .dsr-source-body:not([hidden]))) + .dsr-source-body:not([hidden]) { border-block-start: 0; }
 .dsr-source-body pre, .dsr-source-body textarea {
   display: block;
   box-sizing: border-box;

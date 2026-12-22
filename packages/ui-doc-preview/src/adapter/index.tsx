@@ -103,6 +103,34 @@ function Icon({ name }: { name: keyof typeof paths }) {
   )
 }
 
+function findScrollableAncestor(el: HTMLElement | null): HTMLElement | null {
+  let node = el?.parentElement ?? null
+  while (node && node !== document.body && node !== document.documentElement) {
+    const { overflowY } = window.getComputedStyle(node)
+    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
+      return node
+    }
+    node = node.parentElement
+  }
+  return null
+}
+
+function instantScrollBy(scroller: HTMLElement | null, delta: number) {
+  if (scroller) {
+    try {
+      scroller.scrollBy({ top: delta, behavior: 'instant' })
+    } catch {
+      scroller.scrollTop += delta
+    }
+    return
+  }
+  try {
+    window.scrollBy({ top: delta, behavior: 'instant' })
+  } catch {
+    window.scrollBy(0, delta)
+  }
+}
+
 export function DemoSource({
   source,
   loadSource,
@@ -117,6 +145,9 @@ export function DemoSource({
   const [result, setResult] = useState<{ source: string; locale: DemoLocale; status: 'copied' | 'manual' }>()
   const latestCopy = useRef<symbol | null>(null)
   const manual = useRef<HTMLTextAreaElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const actionsRef = useRef<HTMLDivElement>(null)
+  const pendingCollapseTop = useRef<number | null>(null)
   const id = useId()
   const devMode = useContext(DemoDevMode)
   const sourceKey = sourcePath ?? ''
@@ -163,6 +194,16 @@ export function DemoSource({
     },
     [syncClipboardSource, locale],
   )
+  useSourceLayoutEffect(() => {
+    if (visible || pendingCollapseTop.current === null) return
+    const targetTop = pendingCollapseTop.current
+    pendingCollapseTop.current = null
+    const currentActionsTop = (actionsRef.current ?? panelRef.current)?.getBoundingClientRect().top
+    if (currentActionsTop === undefined) return
+    const delta = currentActionsTop - targetTop
+    if (Math.abs(delta) <= 0.5) return
+    instantScrollBy(findScrollableAncestor(panelRef.current), delta)
+  }, [visible])
   useEffect(() => {
     if (!status) return
     if (status === 'manual') {
@@ -223,8 +264,8 @@ export function DemoSource({
   const preview = en ? 'Open demo in new tab' : '在新标签页打开示例'
   const localEditor = en ? 'Open demo file in editor' : '在编辑器中打开示例'
   return (
-    <div className="dsr-panel">
-      <div className="dsr-actions">
+    <div ref={panelRef} className="dsr-panel">
+      <div ref={actionsRef} className={visible ? 'dsr-actions dsr-actions--sticky' : 'dsr-actions'}>
         <div className="dsr-action-group">
           {links && (
             <>
@@ -264,6 +305,13 @@ export function DemoSource({
               aria-expanded={expanded}
               aria-controls={id}
               onClick={() => {
+                if (expanded && typeof window !== 'undefined') {
+                  const panelTop = panelRef.current?.getBoundingClientRect().top
+                  const actionsTop = actionsRef.current?.getBoundingClientRect().top
+                  if (panelTop !== undefined && actionsTop !== undefined && panelTop < actionsTop - 1) {
+                    pendingCollapseTop.current = actionsTop
+                  }
+                }
                 setExpanded(!expanded)
                 if (status === 'manual') setResult(undefined)
               }}

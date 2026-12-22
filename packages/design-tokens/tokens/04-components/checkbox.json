@@ -171,6 +171,14 @@
         "$type": "color",
         "$value": "{sys.color-surface-default}"
       },
+      "segment-border-radius": {
+        "$type": "dimension",
+        "$value": "{sys.control-radius}"
+      },
+      "outline-border-radius": {
+        "$type": "dimension",
+        "$value": "{sys.control-radius}"
+      },
       "$extensions": {
         "sparknest": {
           "extraFooter": "@import './checkbox-segment-token.less';"
