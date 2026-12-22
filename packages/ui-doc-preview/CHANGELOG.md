@@ -1,5 +1,11 @@
 # @sparknest/ui-doc-preview-react
 
+## 1.1.3
+
+### Patch Changes
+
+- [#32](https://github.com/sparknest-team/design-ui-react/pull/32) [`c07d949`](https://github.com/sparknest-team/design-ui-react/commit/c07d9495fe57b9f5e46e66f5c2030183776ddde5) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Refine Markdown and token reference table column proportions and horizontal borders in `ui-doc-preview`.
+
 ## 1.1.2
 
 No changes in this release.
