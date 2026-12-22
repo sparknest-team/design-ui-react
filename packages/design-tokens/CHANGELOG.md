@@ -1,5 +1,11 @@
 # @sparknest/design-tokens-react
 
+## 1.1.4
+
+### Patch Changes
+
+- [#34](https://github.com/sparknest-team/design-ui-react/pull/34) [`3c8f21c`](https://github.com/sparknest-team/design-ui-react/commit/3c8f21c07c9e7f39b99168a53d196966bb09390c) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Align cell, checkbox, collapse, list, and badge DTCG component tokens, enforce private `_components` and helper theme override checks, and add sticky demo source action bars with collapse scroll anchoring in `ui-doc-preview`.
+
 ## 1.1.3
 
 No changes in this release.
