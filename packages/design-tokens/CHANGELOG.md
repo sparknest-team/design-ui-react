@@ -1,5 +1,11 @@
 # @sparknest/design-tokens-react
 
+## 1.2.0
+
+### Minor Changes
+
+- [#36](https://github.com/sparknest-team/design-ui-react/pull/36) [`329ca84`](https://github.com/sparknest-team/design-ui-react/commit/329ca844dac0bb3cc330068ac0a042353614948d) Thanks [@sparknest-team](https://github.com/sparknest-team)! - Remove legacy pseudo-semantic `--{p}-color-*` aliases (`color-bg-*`, `color-text-*`, `color-fill-*`, `color-border-*`, `color-body`, `color-disabled`, `color-primary/info/success/warning/danger`) in favor of canonical `--{p}-sys-color-*` semantic tokens, enforce property-before-state suffix ordering and zero-abbreviation rules across all DTCG tiers, add W3C DTCG `$description` metadata (emitted as CSS comments in `system.less`), and tighten `validator.mjs` governance gates.
+
 ## 1.1.4
 
 ### Patch Changes
