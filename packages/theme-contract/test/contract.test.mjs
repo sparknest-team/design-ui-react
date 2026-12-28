@@ -7,8 +7,8 @@ import { toCssVariables, themeStylesheet } from '../src/index.mjs'
 import { auditThemeContract } from '../src/checker.mjs'
 
 test('brands own their independent token values and prefixes', () => {
-  assert.deepEqual(toCssVariables({ prefix: 'c', tokens: { 'color-primary': '#1664ff' } }), { '--c-color-primary': '#1664ff' })
-  assert.match(themeStylesheet({ prefix: 'mp', tokens: { 'color-primary': 'red' } }, '[data-theme="dark"]'), /--mp-color-primary: red/)
+  assert.deepEqual(toCssVariables({ prefix: 'c', tokens: { 'sys-color-action-primary': '#1664ff' } }), { '--c-sys-color-action-primary': '#1664ff' })
+  assert.match(themeStylesheet({ prefix: 'mp', tokens: { 'sys-color-action-primary': 'red' } }, '[data-theme="dark"]'), /--mp-sys-color-action-primary: red/)
   assert.throws(() => toCssVariables({ prefix: 'mp', tokens: { color: 'red; } body {' } }), /Invalid/)
 })
 
@@ -21,7 +21,7 @@ test('audits system tokens, unresolved references, internal overrides, and denie
 
   writeFileSync(join(root, 'style/theme/system.less'), ':root {\n  --c-sys-color-surface-default: #fff;\n}\n')
   writeFileSync(join(root, 'button/style/index.less'), '.c-btn { background: var(--c-sys-color-surface-default); }\n')
-  writeFileSync(join(root, 'themes/dark/index.ts'), "export default { '--c-color-primary': '#000' };\n")
+  writeFileSync(join(root, 'themes/dark/index.ts'), "export default { '--c-sys-color-action-primary': '#000' };\n")
 
   const ok = auditThemeContract({
     name: 'Cedar React fixture',
