@@ -21,7 +21,7 @@ pnpm check
 
 本地两个 React 组件库通过 pnpm overrides 链接此仓库；公开包依赖使用 semver，发布时先发布工具。当前尚未发布 npm。品牌的构建清单、token 值与 CSS 留在各 React 仓库，本仓库只提供 React 工具。Vue 与 React 可以独立演进和发布。
 
-包目录规则和全量清单另见 [包目录与框架边界](../design-ui/standards/package-layout.md)；该文档链接仅作说明，不构成构建依赖。
+跨端组件与工程规范见本仓库 [共享规范索引](standards/README.md) 及 [包目录与框架边界](standards/package-layout.md)（与 `design-ui/standards` 同构对齐）。
 
 ## Query React documentation with MCP
 
