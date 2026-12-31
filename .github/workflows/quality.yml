@@ -1,18 +1,36 @@
 name: Quality
+
 on:
-  push:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  merge_group:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       pull_request_number:
-        description: Optional PR number from release automation
-        required: false
+        description: PR number to validate (used for bot-created release PRs)
         type: string
+        default: ''
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: design-react-quality-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   quality:
+    name: quality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ inputs.pull_request_number && format('refs/pull/{0}/merge', inputs.pull_request_number) || '' }}
       - uses: pnpm/action-setup@v4
         with:
           version: 10.23.0
@@ -21,4 +39,14 @@ jobs:
           node-version: 26.13.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check changeset coverage
+        if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
+        run: pnpm exec changeset status --since=origin/main
       - run: pnpm check
+      - name: Record tested commit
+        run: git rev-parse HEAD > "$RUNNER_TEMP/tested-sha"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quality-commit
+          path: ${{ runner.temp }}/tested-sha
+          if-no-files-found: error
