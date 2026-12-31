@@ -19,6 +19,7 @@
     "check:publish-metadata": "node --test bin/publish-metadata-check.test.mjs && node bin/publish-metadata-check.mjs --repo sparknest-team/design-ui-react",
     "changeset": "changeset",
     "version-packages": "node bin/check-major-release.mjs && changeset version && pnpm install --lockfile-only --ignore-scripts",
+    "pr:merge": "node scripts/pr-merge.mjs",
     "check": "pnpm lint:check && pnpm check:packages && pnpm check:publish-metadata && pnpm build && pnpm typecheck && pnpm test",
     "hooks:install": "node scripts/git-hooks.mjs install",
     "prepare": "pnpm build && node scripts/git-hooks.mjs install",
