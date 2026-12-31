@@ -1,5 +1,11 @@
 # @sparknest/design-tokens-react
 
+## 1.2.1
+
+### Patch Changes
+
+- [#39](https://github.com/sparknest-team/design-ui-react/pull/39) [`58b2d83`](https://github.com/sparknest-team/design-ui-react/commit/58b2d83ce6273015df720bb78df3bebac6d93a3d) Thanks [@sparknest-team](https://github.com/sparknest-team)! - fix(design-tokens): align `fromSeed` token emission with canonical DTCG variables and sync full 16-option MCP seed schema
+
 ## 1.2.0
 
 ### Minor Changes
